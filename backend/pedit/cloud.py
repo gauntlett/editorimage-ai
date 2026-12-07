@@ -434,6 +434,22 @@ def _data_uri(img: Image.Image) -> str:
     return "data:image/png;base64," + base64.b64encode(_png(img.convert("RGB"))).decode()
 
 
+# OpenAI: un'immagine dentro un corpo JSON e' un data URI di al massimo 20.971.520 caratteri
+_URI_MAX = 20_971_520
+
+
+def _uri_png(img: Image.Image, nome: str = "image") -> str:
+    """Data URI che tiene la trasparenza. Una foto troppo pesante in PNG parte in JPEG."""
+    uri = "data:image/png;base64," + base64.b64encode(_png(img)).decode()
+    if len(uri) > _URI_MAX and img.mode != "RGBA":
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=92)
+        uri = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    if len(uri) > _URI_MAX:
+        raise CloudError(f"the {nome} is too large to send: edit a smaller area")
+    return uri
+
+
 def _immagine(data: bytes) -> Image.Image:
     try:
         im = Image.open(io.BytesIO(data))
@@ -540,7 +556,7 @@ def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str
 # sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
 # un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
 # quello chiesto.
-OPZIONI = ("model", "quality", "complexity", "references", "background", "n")
+OPZIONI = ("model", "quality", "complexity", "references", "background", "n", "markup")
 MAX_VARIANTI = 4            # OpenAI ne darebbe 10: ogni variante si paga come un'immagine
 SFONDI = ("auto", "transparent", "opaque")
 MAX_RIFERIMENTI = 15        # GPT Image: 16 immagini in tutto, la prima e' quella da modificare
@@ -548,7 +564,7 @@ MAX_RIFERIMENTI = 15        # GPT Image: 16 immagini in tutto, la prima e' quell
 
 def _opzioni(p: dict, model: str, opzioni: dict | None, compito: str = "generate") -> dict:
     """Le opzioni convalidate per ``p``/``model``, con le impostazioni dove la chiamata tace."""
-    o = {k: v for k, v in (opzioni or {}).items() if v not in (None, "", [])}
+    o = {k: v for k, v in (opzioni or {}).items() if v is not None and v != "" and v != []}
     ignote = sorted(set(o) - set(OPZIONI))
     if ignote:
         raise CloudError(f"unknown AI option {', '.join(ignote)}; available: {', '.join(OPZIONI)}")
@@ -595,8 +611,17 @@ def _opzioni(p: dict, model: str, opzioni: dict | None, compito: str = "generate
     if n > 1 and not (openai and _gpt_image_26(model)):
         raise CloudError(f"{model if openai and model else p['nome']} returns one image per call: "
                          "n needs a GPT Image 2.6 model")
+    segni = o.get("markup")
+    if segni is not None:
+        if compito == "inpaint":
+            raise CloudError("markup cannot be combined with a mask: use edit_image, not inpaint")
+        if compito != "edit":
+            raise CloudError("markup only works with edit_image")
+        if not (openai and _gpt_image_26(model)):
+            raise CloudError(f"markup-guided edits need a GPT Image 2.6 model; "
+                             f"{model if openai and model else p['nome']} does not take them")
     return {"quality": q or qualita(p), "complexity": c, "references": [_riduci(im, 2048) for im in rif],
-            "background": sfondo, "n": n}
+            "background": sfondo, "n": n, "markup": segni}
 
 
 def _su_bianco(img: Image.Image) -> Image.Image:
@@ -644,7 +669,24 @@ def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, o):
     return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/generations", _auth(p, chiave), body))
 
 
+def _openai_modifica_json(p, chiave, base, model, img, prompt, o):
+    """Modifica guidata da segni. Il campo ``markup`` e' documentato solo per il corpo JSON,
+    con le immagini come data URI: un PNG trasparente grande come la prima immagine, con i
+    segni (frecce, cerchi, scritte) che dicono al modello dove e cosa cambiare."""
+    w, h = img.size
+    segni = o["markup"].convert("RGBA")
+    if segni.size != img.size:
+        segni = segni.resize(img.size, Image.Resampling.LANCZOS)
+    body = {"model": model, "prompt": prompt, "n": o.get("n", 1), "size": _misura_openai(w, h, model),
+            "images": [{"image_url": _uri_png(img.convert("RGB"))}] + [
+                {"image_url": _uri_png(r.convert("RGBA"), "reference image")} for r in o.get("references") or []],
+            "markup": {"image_url": _uri_png(segni, "markup")}, **_openai_campi(o)}
+    return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/edits", _auth(p, chiave), body))
+
+
 def _openai_modifica(p, chiave, base, model, img, prompt, o, mask=None):
+    if o.get("markup") is not None:
+        return _openai_modifica_json(p, chiave, base, model, img, prompt, o)
     w, h = img.size
     campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": o.get("n", 1),
                              "size": _misura_openai(w, h, model)}

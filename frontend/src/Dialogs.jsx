@@ -181,7 +181,7 @@ function servizioDi(services, task, backend) {
 // Opzioni di UNA chiamata a un servizio in rete: vuote = quelle di AI models.
 // Tutti i servizi hanno un modello; qualita' solo quelli tipo OpenAI.
 const MAX_RIFERIMENTI = 15
-function PerCall({ services, task, backend, value, onChange, refs }) {
+function PerCall({ services, task, backend, value, onChange, refs, markups }) {
   const p = servizioDi(services, task, backend)
   if (!p) return null
   const set = (k, v) => onChange({ ...value, [k]: v })
@@ -212,6 +212,13 @@ function PerCall({ services, task, backend, value, onChange, refs }) {
         title="Several versions in one run, each paid as an image. They land in a group: the first visible, the others hidden. GPT Image 2.6 only"><span>Variants</span>
         <input type="number" min={1} max={4} value={value.n || 1}
           onChange={e => set('n', Math.max(1, Math.min(4, Math.round(+e.target.value) || 1)))} /></label>}
+      {p.indirizzo_modificabile && task === 'edit' && markups?.length > 0 && <label className="numfield wide"
+        title="A layer of marks drawn over the picture (arrow, circle, a short note) that show where and what to change. The model gets the picture without them; the layer is hidden afterwards. GPT Image 2.6 only">
+        <span>Markup layer</span>
+        <select value={value.markup_layer || ''} onChange={e => set('markup_layer', e.target.value)}>
+          <option value="">(none)</option>
+          {markups.map(l => <option key={l.id} value={l.id}>{l.name || l.id}</option>)}
+        </select></label>}
       {conRiferimenti && <div className="numfield wide"
         title="Other layers sent as reference images with the one being edited (a product to place, a style to copy). Say in the prompt what each is for. GPT Image 2.6, Gemini or OpenRouter">
         <span>Reference layers</span>
@@ -232,7 +239,7 @@ const scelte = o => Object.fromEntries(Object.entries(o).filter(
 const senzaServizi = (services, task) => !(services?.providers || []).some(p => p.pronto && p.fa.includes(task))
 
 // prompt + motore (+ forza per image-to-image): generare, riempire, modificare
-export function AIPrompt({ title, placeholder, hint, task, services, strength, refs, onRun, onClose, onSettings }) {
+export function AIPrompt({ title, placeholder, hint, task, services, strength, refs, markups, onRun, onClose, onSettings }) {
   const [text, setText] = useState('')
   const [backend, setBackend] = useState('auto')
   const [forza, setForza] = useState(0.6)
@@ -244,7 +251,7 @@ export function AIPrompt({ title, placeholder, hint, task, services, strength, r
       <textarea autoFocus rows={3} value={text} placeholder={placeholder} onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) via() }} />
       <Backend services={services} task={task} value={backend} onChange={cambiaBackend} />
-      <PerCall services={services} task={task} backend={backend} value={opz} onChange={setOpz} refs={refs} />
+      <PerCall services={services} task={task} backend={backend} value={opz} onChange={setOpz} refs={refs} markups={markups} />
       {strength && <label className="slider"><span>Strength</span>
         <input type="range" min={0.1} max={1} step={0.05} value={forza} onChange={e => setForza(+e.target.value)} />
         <span className="num">{forza.toFixed(2)}</span></label>}

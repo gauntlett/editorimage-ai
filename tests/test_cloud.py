@@ -608,6 +608,81 @@ def test_variants_are_refused_where_they_cannot_work(store, finto):
     assert f.richieste == []
 
 
+def _da_uri(uri: str) -> Image.Image:
+    return Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1])))
+
+
+def test_markup_edit_goes_as_json_with_matching_sizes(finto):
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    segni = Image.new("RGBA", (800, 600), (0, 0, 0, 0))
+    segni.paste((255, 0, 0, 255), (100, 100, 200, 200))
+    out = cloud.edit("openai", Image.new("RGB", (800, 600), (90, 90, 90)), "remove what is circled",
+                     opzioni={"markup": segni, "references": [Image.new("RGBA", (30, 30), (0, 0, 255, 255))]})
+    r = f.richieste[0]
+    assert r["url"].endswith("/images/edits") and r["headers"]["Content-Type"] == "application/json"
+    corpo = f.json()
+    prima, segni_visti = _da_uri(corpo["images"][0]["image_url"]), _da_uri(corpo["markup"]["image_url"])
+    # i segni sono un PNG trasparente grande come la prima immagine, e la misura chiesta e' quella
+    assert prima.size == segni_visti.size and corpo["size"] == "%dx%d" % prima.size
+    assert segni_visti.mode == "RGBA" and segni_visti.getextrema()[3] == (0, 255)
+    assert len(corpo["images"]) == 2 and "mask" not in corpo and corpo["model"] == "gpt-image-2.6-sunburst"
+    assert out.size == (800, 600)
+
+
+def test_markup_is_refused_where_it_cannot_work(finto):
+    cloud.imposta("openai", chiave="sk-test")
+    cloud.imposta("gemini", chiave="g")
+    f = finto()
+    segni = Image.new("RGBA", (64, 48), (255, 0, 0, 255))
+    src = Image.new("RGB", (64, 48))
+    with pytest.raises(cloud.CloudError, match="need a GPT Image 2.6 model; some-image-model does not"):
+        cloud.edit("openai", src, "x", opzioni={"markup": segni, "model": "some-image-model"})
+    with pytest.raises(cloud.CloudError, match="Google Gemini.*does not take them"):
+        cloud.edit("gemini", src, "x", opzioni={"markup": segni})
+    with pytest.raises(cloud.CloudError, match="cannot be combined with a mask"):
+        cloud.inpaint("openai", src, Image.new("L", (64, 48), 255), "x", opzioni={"markup": segni})
+    assert f.richieste == []
+
+
+def test_store_markup_edit_keeps_the_marks_out_of_the_source(store, finto):
+    store.add_fill(color="#808080")
+    store.paint_stroke([[100, 100], [140, 100]], color="#ff0000", size=20, hardness=1.0)
+    segni = store.project.layers[-1]
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    v = store.edit_image("remove what the red line crosses", backend="openai", markup_layer=segni.id)
+    corpo = f.json()
+    prima, visti = _da_uri(corpo["images"][0]["image_url"]), _da_uri(corpo["markup"]["image_url"])
+    kx, ky = prima.width / 400, prima.height / 200
+    punto = (int(120 * kx), int(100 * ky))
+    # nella sorgente il segno non c'e' (resta il grigio), nei segni c'e' solo lui
+    assert prima.convert("RGB").getpixel(punto) == (128, 128, 128)
+    assert visti.getpixel(punto)[0] > 200 and visti.getpixel(punto)[3] == 255 and visti.getpixel((2, 2))[3] == 0
+    # dopo: il livello dei segni e' nascosto, il risultato in cima; un undo rimette tutto
+    assert segni.visible is False and store.project.layers[-1].id == v["id"] and v["backend"] == "openai"
+    store.undo()
+    assert store.project.layers[-1].visible is True and len(store.project.layers) == 2
+
+
+def test_store_markup_errors(store, photo, finto):
+    a = store.add_image(path=photo)
+    vuoto = store.add_paint_layer(name="Marks")
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto()
+    with pytest.raises(EditError, match="not with layer="):
+        store.edit_image("x", layer=a["id"], backend="openai", markup_layer="Marks")
+    with pytest.raises(EditError, match="has no marks in that area"):
+        store.edit_image("x", backend="openai", markup_layer=vuoto["id"])
+    store.paint_stroke([[10, 10], [30, 10]], layer="Marks", color="#ff0000")
+    with pytest.raises(EditError, match="has no marks in that area"):
+        store.edit_image("x", box=[200, 100, 100, 80], backend="openai", markup_layer="Marks")
+    with pytest.raises(EditError, match="markup only work with an online AI service"):
+        store.edit_image("x", markup_layer="Marks")
+    # un errore non lascia il livello dei segni nascosto
+    assert store.project.layer("Marks").visible is True and f.richieste == []
+
+
 def test_ai_status_lists_online_services():
     cloud.imposta("gemini", chiave="g")
     st = ai.status(check_comfy=False)

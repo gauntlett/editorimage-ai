@@ -66,6 +66,11 @@ Le voci più recenti stanno in cima.
   fino a 4. Arrivano in un gruppo, un livello per variante, la prima visibile e le altre nascoste:
   si confrontano accendendole una alla volta. Un solo undo le toglie tutte. Nell'editor: il campo
   *Variants* nelle finestre Generate ed Edit.
+- **Modifiche guidate da segni** con GPT Image 2.6: `edit_image(markup_layer=<livello>)`. Si
+  disegnano dei segni sopra l'immagine (una freccia, un cerchio, due parole) su un livello a parte
+  e il modello li usa per capire dove e cosa cambiare: riceve l'immagine senza quel livello e i
+  segni come PNG trasparente della stessa misura. Vale per una zona o per tutta l'immagine; dopo,
+  il livello dei segni viene nascosto. Nell'editor: *Markup layer* nella finestra Edit.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI

@@ -346,6 +346,7 @@ export default function App() {
         onRun={(p, backend, _f, opz) => { setDialog(null); runAI('inpaint', { box: selBox, prompt: p, ellipse: selection.kind === 'ellipse', backend, ...opz }, 'Filling…') }} />}
       {dialog === 'edit' && <AIPrompt title={dialogData?.layer ? 'Edit layer with AI' : 'Edit with AI'} task="edit" services={services} strength
         refs={flatLayers(project?.layers).filter(l => !['group', 'adjustment'].includes(l.type) && l.id !== dialogData?.layer)}
+        markups={dialogData?.layer ? null : flatLayers(project?.layers).filter(l => ['paint', 'shape', 'text'].includes(l.type))}
         placeholder="make it a snowy winter evening" onClose={() => setDialog(null)} onSettings={() => setDialog('services')}
         hint="Image-to-image. Low strength keeps the picture, high reinvents it. The result is a new layer above; the original stays."
         onRun={(p, backend, strength, opz) => { setDialog(null); runAI('edit_image', { prompt: p, backend, strength, ...opz, ...dialogData }, 'Editing…') }} />}

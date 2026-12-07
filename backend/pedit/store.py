@@ -1407,7 +1407,8 @@ class Store:
     def _opzioni(**kw: Any) -> dict:
         """Le opzioni di una chiamata IA che sono state date davvero (vedi ``cloud.OPZIONI``):
         le altre restano alle impostazioni di AI models. ``n=1`` e' come non dirlo."""
-        return {k: v for k, v in kw.items() if v not in (None, "", []) and not (k == "n" and v == 1)}
+        return {k: v for k, v in kw.items()
+                if v is not None and v != "" and v != [] and not (k == "n" and v == 1)}
 
     def _posa(self, nuovi: list[Layer], nome: str, above: str | None = None) -> dict:
         """Mette nel documento i risultati di una richiesta IA (dentro ``_edit``).
@@ -1595,7 +1596,7 @@ class Store:
                    strength: float = 0.6, backend: str = "auto", seed: int | None = None,
                    name: str | None = None, model: str | None = None, quality: str | None = None,
                    complexity: str | None = None, references: list | None = None,
-                   background: str | None = None, n: int = 1) -> dict:
+                   background: str | None = None, n: int = 1, markup_layer: str | None = None) -> dict:
         """Image-to-image: rifa un livello (o una zona dell'immagine) secondo il prompt.
 
         Il risultato e' un livello nuovo sopra, con la stessa posizione (e la
@@ -1607,9 +1608,23 @@ class Store:
         risultato senza fondo (GPT Image 2.6); la sua trasparenza resta nel livello nuovo.
         ``n`` (fino a 4, GPT Image 2.6): piu' varianti in una chiamata, in un gruppo con la prima
         visibile (vedi ``_posa``).
+
+        ``markup_layer``: un livello di segni (pennellate, forme, scritte) disegnati sopra
+        l'immagine per dire dove e cosa cambiare: una freccia, un cerchio, "via questo". Il
+        modello riceve l'immagine SENZA quel livello e i segni a parte, grandi uguali
+        (GPT Image 2.6, solo per una zona o tutta l'immagine). Dopo, il livello dei segni
+        viene nascosto: ha fatto il suo lavoro e non deve restare nella foto.
         """
         if not prompt:
             raise EditError("prompt is empty")
+        segni_ly = None
+        if markup_layer is not None:
+            if layer is not None:
+                raise EditError("markup_layer works on an area (box=) or the whole picture, not with layer=")
+            segni_ly = self._layer(markup_layer, edit=False)
+            if segni_ly.type in ("group", "adjustment"):
+                raise EditError(f"{segni_ly.name or segni_ly.id} is a {segni_ly.type}: draw the marks on a paint, "
+                                "shape or text layer")
         if not 0 < strength <= 1:
             raise EditError("strength must be in (0, 1]: low keeps the image, high reinvents it")
         if layer is not None:
@@ -1619,12 +1634,27 @@ class Store:
             ly = None
             x0, y0, x1, y1 = self._clip_box(self._check_box(box)) if box is not None else (
                 0, 0, self.project.width, self.project.height)
-            src = render.render(self.project, self.base_dir).crop((x0, y0, x1, y1))
+            # i segni non fanno parte dell'immagine da rifare: si rende senza il loro livello
+            si_vedeva = segni_ly.visible if segni_ly is not None else None
+            try:
+                if segni_ly is not None:
+                    segni_ly.visible = False
+                src = render.render(self.project, self.base_dir).crop((x0, y0, x1, y1))
+            finally:
+                if segni_ly is not None:
+                    segni_ly.visible = si_vedeva
+        segni = None
+        if segni_ly is not None:
+            segni = render.layer_image(self.project, segni_ly.id, self.base_dir).crop((x0, y0, x1, y1))
+            if segni.getbbox() is None:
+                raise EditError(f"{segni_ly.name or segni_ly.id} has no marks in that area: draw them first "
+                                "(paint_stroke, add_shape, add_text)")
         rif = self._riferimenti(references, ly)
         try:
             risultati, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
                                         opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
-                                                              references=rif, background=background, n=n))
+                                                              references=rif, background=background, n=n,
+                                                              markup=segni))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
@@ -1655,6 +1685,8 @@ class Store:
                 vista = self._posa(nuovi, name or f"{ly.name} (AI edit)", above=ly.id)
             else:
                 vista = self._posa(nuovi, name or "AI edit")
+            if segni_ly is not None:
+                segni_ly.visible = False
         return {**vista, "backend": motore}
 
     def describe_image(self, layer: str | None = None, box: list | None = None, question: str | None = None,

@@ -83,6 +83,9 @@ misura prima di correggere, non correggere "a occhio" una foto gia' bruciata.
    cosa e' disponibile qui: chiedilo prima di promettere. I servizi in rete
    costano all'utente: backend="auto" li usa solo se ne ha scelto uno come
    predefinito; nominarne uno esplicitamente solo se l'utente lo chiede.
+   Per indicare al modello DOVE cambiare senza una maschera: disegna dei segni
+   (cerchio, freccia) con paint_stroke su un livello di pittura nuovo, poi
+   edit_image(markup_layer=<quel livello>) e nel prompt parla dei segni.
 6. Livelli come in Photoshop: group_layers / move_layer(into=gruppo) per i
    gruppi, set_layer(clip=true) per la maschera di ritaglio sul livello sotto,
    mask_stroke per dipingere una maschera (hide/reveal, anche per rifinire uno
@@ -1037,7 +1040,7 @@ async def edit_image(prompt: str, layer: str | None = None, box: list | None = N
                      backend: str = "auto", seed: int | None = None, model: str | None = None,
                      quality: str | None = None, complexity: str | None = None,
                      references: list[str] | None = None, background: str | None = None, n: int = 1,
-                     project: str | None = None) -> dict:
+                     markup_layer: str | None = None, project: str | None = None) -> dict:
     """Image-to-image: redo an image layer (or a box of the picture, or all of it) following the prompt
     ("make it winter", "watercolor style"). strength 0..1: low keeps it, high reinvents it. The result
     is a NEW layer above, same place and mask; the original stays below.
@@ -1046,11 +1049,17 @@ async def edit_image(prompt: str, layer: str | None = None, box: list | None = N
     style to copy; say in the prompt what each is for. They may be hidden layers.
     background="transparent" (GPT Image 2.6): the result comes back without a background.
     n=2..4 (GPT Image 2.6): variants in a group, first visible, as in generate_image.
+    markup_layer=<layer> (GPT Image 2.6, with box= or the whole picture, not layer=): marks drawn
+    over the picture that show WHERE and WHAT to change: an arrow, a circle around an object, a
+    short note. Draw them on their own layer (paint_stroke on a new paint layer, add_shape, add_text)
+    in a color that stands out, then pass that layer here and refer to the marks in the prompt
+    ("remove the circled lamp"). The model gets the picture without the marks, and the marks apart;
+    afterwards the markup layer is hidden.
     model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.edit_image, prompt, layer, box, strength, backend, seed,
                       model=model, quality=quality, complexity=complexity, references=references,
-                      background=background, n=n)
+                      background=background, n=n, markup_layer=markup_layer)
 
 
 @_strumento()

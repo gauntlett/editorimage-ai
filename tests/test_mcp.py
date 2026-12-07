@@ -200,6 +200,17 @@ def test_generate_variants_answer_is_compact(openai_finto):
     assert len(v["variants"]) == 2
 
 
+def test_edit_image_with_a_markup_layer(openai_finto):
+    run(ms.project_create, width=200, height=100)
+    run(ms.add_fill, color="#808080")
+    segni = run(ms.paint_stroke, points=[[50, 50], [90, 50]], color="#ff0000", size=12)
+    v = run(ms.edit_image, prompt="remove what the red line crosses", backend="openai", markup_layer=segni["layer"])
+    assert set(openai_finto[0]) >= {"images", "markup"} and "markup" not in json.dumps(v)
+    info = run(ms.project_info)
+    assert next(ly for ly in info["layers"] if ly["id"] == segni["layer"])["visible"] is False
+    assert "markup_layer" in ms.ISTRUZIONI
+
+
 def test_ai_services_without_keys():
     st = run(ms.ai_services)
     ids = {s["id"] for s in st["services"]}
