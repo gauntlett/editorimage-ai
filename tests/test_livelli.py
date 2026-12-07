@@ -321,7 +321,7 @@ def test_edit_image_layer_goes_above(store, photo, monkeypatch):
 
     def finto(img, prompt, strength, seed, backend="auto", opzioni=None):
         visti.update(size=img.size, prompt=prompt, strength=strength, backend=backend)
-        return Image.new("RGB", img.size, (0, 255, 0)), "openai"
+        return [Image.new("RGB", img.size, (0, 255, 0))], "openai"
 
     monkeypatch.setattr(ai, "edit", finto)
     v = store.edit_image("make it green", layer=a["id"], strength=0.4, backend="openai")

@@ -62,6 +62,10 @@ Le voci più recenti stanno in cima.
   livello gia' scontornato (loghi, adesivi, oggetti da posare sopra altri livelli) e
   `edit_image(background="transparent")` restituisce il risultato senza fondo. Nell'editor: la casella
   *Transparent background* nelle finestre Generate ed Edit.
+- **Piu' varianti in una chiamata** con GPT Image 2.6: `generate_image(n=...)` ed `edit_image(n=...)`,
+  fino a 4. Arrivano in un gruppo, un livello per variante, la prima visibile e le altre nascoste:
+  si confrontano accendendole una alla volta. Un solo undo le toglie tutte. Nell'editor: il campo
+  *Variants* nelle finestre Generate ed Edit.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI

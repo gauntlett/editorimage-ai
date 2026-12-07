@@ -208,33 +208,38 @@ def fill(img: Image.Image, mask: Image.Image, prompt: str | None = None, backend
 
 def generate(prompt: str, width: int, height: int, negative: str | None = None,
              seed: int | None = None, backend: str = "auto",
-             pieno: tuple[int, int] | None = None, opzioni: dict | None = None) -> tuple[Image.Image, str]:
+             pieno: tuple[int, int] | None = None,
+             opzioni: dict | None = None) -> tuple[list[Image.Image], str]:
     """``width`` x ``height`` e' la misura per ComfyUI; ``pieno`` quella da chiedere a un servizio
-    in rete, che la porta da solo entro i suoi limiti (predefinito: la stessa)."""
+    in rete, che la porta da solo entro i suoi limiti (predefinito: la stessa).
+
+    Ritorna le immagini (una, o le varianti chieste con ``opzioni["n"]``) e il motore usato.
+    """
     pid = _servizio("generate", backend)
     if pid:
-        return _in_rete(cloud.generate, pid, prompt, *(pieno or (width, height)), negative, seed,
+        return _in_rete(cloud.generate_n, pid, prompt, *(pieno or (width, height)), negative, seed,
                         opzioni=opzioni), pid
     _solo_in_rete(opzioni)
     if not comfy.available():
         raise AIError(f"image generation needs ComfyUI running locally ({comfy.config()['url']}) "
                       "or an online AI service with a key (AI models settings)")
-    return comfy.generate(prompt, width, height, negative, seed), "comfyui"
+    return [comfy.generate(prompt, width, height, negative, seed)], "comfyui"
 
 
 def edit(img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None,
-         backend: str = "auto", opzioni: dict | None = None) -> tuple[Image.Image, str]:
-    """Image-to-image: ``img`` cambiata secondo il prompt, stessa misura."""
+         backend: str = "auto", opzioni: dict | None = None) -> tuple[list[Image.Image], str]:
+    """Image-to-image: ``img`` cambiata secondo il prompt, stessa misura. Ritorna le immagini
+    (una, o le varianti chieste con ``opzioni["n"]``) e il motore usato."""
     pid = _servizio("edit", backend)
     if pid:
-        return _in_rete(cloud.edit, pid, img, prompt, strength, seed, opzioni=opzioni), pid
+        return _in_rete(cloud.edit_n, pid, img, prompt, strength, seed, opzioni=opzioni), pid
     _solo_in_rete(opzioni)
     if not comfy.available():
         raise AIError(f"image-to-image needs ComfyUI running locally ({comfy.config()['url']}) "
                       "or an online AI service with a key (AI models settings)")
     small, _ = _multipli_8(img.convert("RGB"), Image.new("L", img.size, 0))
     out = comfy.img2img(small, prompt, strength, seed=seed)
-    return out.convert("RGB").resize(img.size, Image.Resampling.LANCZOS), "comfyui"
+    return [out.convert("RGB").resize(img.size, Image.Resampling.LANCZOS)], "comfyui"
 
 
 def describe(img: Image.Image, question: str | None = None, backend: str = "auto") -> tuple[str, str]:

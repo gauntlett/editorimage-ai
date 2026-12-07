@@ -1406,8 +1406,27 @@ class Store:
     @staticmethod
     def _opzioni(**kw: Any) -> dict:
         """Le opzioni di una chiamata IA che sono state date davvero (vedi ``cloud.OPZIONI``):
-        le altre restano alle impostazioni di AI models."""
-        return {k: v for k, v in kw.items() if v not in (None, "", [])}
+        le altre restano alle impostazioni di AI models. ``n=1`` e' come non dirlo."""
+        return {k: v for k, v in kw.items() if v not in (None, "", []) and not (k == "n" and v == 1)}
+
+    def _posa(self, nuovi: list[Layer], nome: str, above: str | None = None) -> dict:
+        """Mette nel documento i risultati di una richiesta IA (dentro ``_edit``).
+
+        Uno solo: un livello. Piu' varianti: un gruppo con dentro un livello per
+        variante, la prima visibile e le altre nascoste: si confrontano
+        accendendole una alla volta e si butta cio' che non serve.
+        """
+        nome = self._nome(nome)
+        if len(nuovi) == 1:
+            nuovi[0].name = nome
+            self._insert(nuovi[0], above=above)
+            return self.layer_view(nuovi[0])
+        clip = nuovi[0].clip
+        for i, ly in enumerate(nuovi, 1):
+            ly.name, ly.visible, ly.clip = f"{nome} #{i}", i == 1, False
+        g = Layer(id=new_id("L"), type="group", name=nome, blend="pass_through", children=nuovi[::-1], clip=clip)
+        self._insert(g, above=above)
+        return {**self.layer_view(nuovi[0]), "group": g.id, "variants": [ly.id for ly in nuovi]}
 
     def _sorgente_layer(self, ly: Layer) -> Image.Image:
         """I pixel originali del contenuto del livello (asset ritagliato), senza trasformazioni."""
@@ -1546,12 +1565,13 @@ class Store:
                        negative: str | None = None, seed: int | None = None, fit: str = "cover",
                        name: str | None = None, backend: str = "auto", model: str | None = None,
                        quality: str | None = None, complexity: str | None = None,
-                       background: str | None = None) -> dict:
+                       background: str | None = None, n: int = 1) -> dict:
         """Genera un'immagine da testo (ComfyUI o un servizio in rete) e la mette su un livello nuovo.
 
         ``model`` / ``quality`` / ``complexity``: solo per questa chiamata a un servizio in rete, al posto delle
         impostazioni di AI models. ``background="transparent"``: il soggetto da solo, senza fondo
-        (GPT Image 2.6); il livello nasce gia' scontornato.
+        (GPT Image 2.6); il livello nasce gia' scontornato. ``n`` (fino a 4, GPT Image 2.6): piu'
+        varianti in una chiamata, in un gruppo con la prima visibile (vedi ``_posa``).
         """
         if not prompt:
             raise EditError("prompt is empty")
@@ -1561,21 +1581,21 @@ class Store:
         # a un servizio in rete si chiede la misura del documento: la riduce lui a quella che sa fare
         pieno = (gw, gh) if (width or height) else (W, H)
         try:
-            img, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend, pieno=pieno,
-                                      opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
-                                                            background=background))
+            imgs, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend, pieno=pieno,
+                                       opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
+                                                             background=background, n=n))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
-            a = self._new_asset(img, prompt[:40], "gen")
-            out = self._add_image_inside(a, fit, name or "Generated")
+            nuovi = [self._dentro(self._new_asset(img, prompt[:40], "gen"), fit) for img in imgs]
+            out = self._posa(nuovi, name or "Generated")
         return {**out, "backend": motore}
 
     def edit_image(self, prompt: str, layer: str | None = None, box: list | None = None,
                    strength: float = 0.6, backend: str = "auto", seed: int | None = None,
                    name: str | None = None, model: str | None = None, quality: str | None = None,
                    complexity: str | None = None, references: list | None = None,
-                   background: str | None = None) -> dict:
+                   background: str | None = None, n: int = 1) -> dict:
         """Image-to-image: rifa un livello (o una zona dell'immagine) secondo il prompt.
 
         Il risultato e' un livello nuovo sopra, con la stessa posizione (e la
@@ -1585,6 +1605,8 @@ class Store:
         come immagini di riferimento insieme a quella da modificare ("metti questo oggetto in
         mano al soggetto", "lo stile di quest'altra"). ``background="transparent"``: il
         risultato senza fondo (GPT Image 2.6); la sua trasparenza resta nel livello nuovo.
+        ``n`` (fino a 4, GPT Image 2.6): piu' varianti in una chiamata, in un gruppo con la prima
+        visibile (vedi ``_posa``).
         """
         if not prompt:
             raise EditError("prompt is empty")
@@ -1600,36 +1622,40 @@ class Store:
             src = render.render(self.project, self.base_dir).crop((x0, y0, x1, y1))
         rif = self._riferimenti(references, ly)
         try:
-            out, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
-                                  opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
-                                                        references=rif, background=background))
+            risultati, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
+                                        opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
+                                                              references=rif, background=background, n=n))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
+            maschera = copy.deepcopy(ly.mask) if ly is not None else None
+            if maschera and maschera.kind == "image" and ly.crop:
+                # la maschera era allineata all'asset intero, il risultato al ritaglio
+                m = self._asset_img(ly.mask.asset)
+                cx, cy, cw, ch = (int(round(v)) for v in ly.crop)
+                sa = self.project.asset(ly.asset)
+                m = m.resize((sa.width, sa.height)).crop((cx, cy, cx + cw, cy + ch))
+                maschera.asset = self._new_asset(m, f"{ly.name} mask", "mask").id
+            nuovi = []
+            for out in risultati:
+                if ly is not None:
+                    res = out.convert("RGBA")
+                    if src.mode == "RGBA" and out.mode != "RGBA":
+                        # il servizio ha lavorato sull'RGB: la trasparenza e' quella dell'originale.
+                        # Se invece il risultato ha la sua (sfondo trasparente chiesto), vale quella.
+                        res.putalpha(src.getchannel("A"))
+                    a = self._new_asset(res, f"{ly.name} AI edit", "edit")
+                    nuovi.append(Layer(id=new_id("L"), type="image", asset=a.id, x=ly.x, y=ly.y, scale=ly.scale,
+                                       rotation=ly.rotation, flip_h=ly.flip_h, flip_v=ly.flip_v,
+                                       mask=copy.deepcopy(maschera), clip=ly.clip))
+                else:
+                    a = self._new_asset(out.convert("RGBA"), prompt[:40], "edit")
+                    nuovi.append(Layer(id=new_id("L"), type="image", asset=a.id, x=float(x0), y=float(y0)))
             if ly is not None:
-                res = out.convert("RGBA")
-                if src.mode == "RGBA" and out.mode != "RGBA":
-                    # il servizio ha lavorato sull'RGB: la trasparenza e' quella dell'originale.
-                    # Se invece il risultato ha la sua (sfondo trasparente chiesto), vale quella.
-                    res.putalpha(src.getchannel("A"))
-                a = self._new_asset(res, f"{ly.name} AI edit", "edit")
-                nuovo = Layer(id=new_id("L"), type="image", name=self._nome(name or f"{ly.name} (AI edit)"),
-                              asset=a.id, x=ly.x, y=ly.y, scale=ly.scale, rotation=ly.rotation,
-                              flip_h=ly.flip_h, flip_v=ly.flip_v, mask=copy.deepcopy(ly.mask), clip=ly.clip)
-                if nuovo.mask and nuovo.mask.kind == "image" and ly.crop:
-                    # la maschera era allineata all'asset intero, il risultato al ritaglio
-                    m = self._asset_img(ly.mask.asset)
-                    cx, cy, cw, ch = (int(round(v)) for v in ly.crop)
-                    sa = self.project.asset(ly.asset)
-                    m = m.resize((sa.width, sa.height)).crop((cx, cy, cx + cw, cy + ch))
-                    nuovo.mask.asset = self._new_asset(m, f"{ly.name} mask", "mask").id
-                self._insert(nuovo, above=ly.id)
+                vista = self._posa(nuovi, name or f"{ly.name} (AI edit)", above=ly.id)
             else:
-                a = self._new_asset(out.convert("RGBA"), prompt[:40], "edit")
-                nuovo = Layer(id=new_id("L"), type="image", name=self._nome(name or "AI edit"), asset=a.id,
-                              x=float(x0), y=float(y0))
-                self.project.layers.append(nuovo)
-        return {**self.layer_view(nuovo), "backend": motore}
+                vista = self._posa(nuovi, name or "AI edit")
+        return {**vista, "backend": motore}
 
     def describe_image(self, layer: str | None = None, box: list | None = None, question: str | None = None,
                        backend: str = "auto") -> dict:
@@ -1695,13 +1721,12 @@ class Store:
             self.project.layers.append(ly)
         return {"width": W, "height": H, "layer": ly.id, "backend": motore}
 
-    def _add_image_inside(self, a: Asset, fit: str, name: str) -> dict:
+    def _dentro(self, a: Asset, fit: str) -> Layer:
+        """Un livello immagine (non ancora nel documento) che copre la tela o ci sta dentro."""
         W, H = self.project.width, self.project.height
         scale = max(W / a.width, H / a.height) if fit == "cover" else min(W / a.width, H / a.height)
-        ly = Layer(id=new_id("L"), type="image", name=self._nome(name), asset=a.id, scale=scale,
-                   x=(W - a.width * scale) / 2, y=(H - a.height * scale) / 2)
-        self.project.layers.append(ly)
-        return self.layer_view(ly)
+        return Layer(id=new_id("L"), type="image", asset=a.id, scale=scale,
+                     x=(W - a.width * scale) / 2, y=(H - a.height * scale) / 2)
 
     def upscale(self, layer: str, factor: float = 2.0, backend: str = "auto") -> dict:
         """Piu' pixel veri per un livello immagine; la dimensione sul documento non cambia."""

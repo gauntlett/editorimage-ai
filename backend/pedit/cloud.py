@@ -540,7 +540,8 @@ def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str
 # sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
 # un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
 # quello chiesto.
-OPZIONI = ("model", "quality", "complexity", "references", "background")
+OPZIONI = ("model", "quality", "complexity", "references", "background", "n")
+MAX_VARIANTI = 4            # OpenAI ne darebbe 10: ogni variante si paga come un'immagine
 SFONDI = ("auto", "transparent", "opaque")
 MAX_RIFERIMENTI = 15        # GPT Image: 16 immagini in tutto, la prima e' quella da modificare
 
@@ -583,8 +584,19 @@ def _opzioni(p: dict, model: str, opzioni: dict | None, compito: str = "generate
     if sfondo and not (openai and _gpt_image_26(model)):
         raise CloudError(f"a {sfondo} background needs a GPT Image 2.6 model; "
                          f"{model if openai and model else p['nome']} does not take it")
+    try:
+        n = int(o.get("n") or 1)
+    except (TypeError, ValueError) as exc:
+        raise CloudError("n must be a whole number") from exc
+    if not 1 <= n <= MAX_VARIANTI:
+        raise CloudError(f"n must be between 1 and {MAX_VARIANTI}")
+    if n > 1 and compito not in ("generate", "edit"):
+        raise CloudError("variants (n) only work with generate_image and edit_image")
+    if n > 1 and not (openai and _gpt_image_26(model)):
+        raise CloudError(f"{model if openai and model else p['nome']} returns one image per call: "
+                         "n needs a GPT Image 2.6 model")
     return {"quality": q or qualita(p), "complexity": c, "references": [_riduci(im, 2048) for im in rif],
-            "background": sfondo}
+            "background": sfondo, "n": n}
 
 
 def _su_bianco(img: Image.Image) -> Image.Image:
@@ -612,25 +624,30 @@ def _auth(p: dict, chiave: str) -> dict:
 
 # ---- OpenAI e compatibili ---------------------------------------------------
 
-def _openai_risultato(p: dict, j: dict) -> Image.Image:
+def _openai_risultato(p: dict, j: dict) -> list[Image.Image]:
+    """Tutte le immagini della risposta (una per variante chiesta)."""
     # GPT Image risponde sempre in base64; "url" resta per i servizi compatibili
-    data = (j.get("data") or [{}])[0]
-    if data.get("b64_json"):
-        return _immagine(base64.b64decode(data["b64_json"]))
-    if data.get("url"):
-        return _scarica(data["url"])
-    raise CloudError(f"{p['nome']} returned no image")
+    out = []
+    for data in j.get("data") or []:
+        if data.get("b64_json"):
+            out.append(_immagine(base64.b64decode(data["b64_json"])))
+        elif data.get("url"):
+            out.append(_scarica(data["url"]))
+    if not out:
+        raise CloudError(f"{p['nome']} returned no image")
+    return out
 
 
 def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, o):
-    body = {"model": model, "prompt": prompt + (f"\nAvoid: {negative}" if negative else ""), "n": 1,
-            "size": _misura_openai(w, h, model), **_openai_campi(o)}
+    body = {"model": model, "prompt": prompt + (f"\nAvoid: {negative}" if negative else ""),
+            "n": o.get("n", 1), "size": _misura_openai(w, h, model), **_openai_campi(o)}
     return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/generations", _auth(p, chiave), body))
 
 
 def _openai_modifica(p, chiave, base, model, img, prompt, o, mask=None):
     w, h = img.size
-    campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": 1, "size": _misura_openai(w, h, model)}
+    campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": o.get("n", 1),
+                             "size": _misura_openai(w, h, model)}
     rif = o.get("references") or []
     if rif:
         # piu' immagini: il campo si ripete come image[]; la prima e' quella da modificare
@@ -780,13 +797,24 @@ def _anthropic_descrivi(p, chiave, base, model, img, domanda):
 # --------------------------------------------------------------------------
 
 
-def generate(pid: str, prompt: str, width: int, height: int, negative: str | None = None,
-             seed: int | None = None, opzioni: dict | None = None) -> Image.Image:
+def generate_n(pid: str, prompt: str, width: int, height: int, negative: str | None = None,
+               seed: int | None = None, opzioni: dict | None = None) -> list[Image.Image]:
+    """Tutte le varianti chieste con ``opzioni["n"]`` (di solito una: piu' d'una solo GPT Image 2.6)."""
     p, chiave, base, model = _ctx(pid, "generate", opzioni)
     o = _opzioni(p, model, opzioni)
-    t = p["tipo"]
-    if t == "openai":
+    if p["tipo"] == "openai":
         return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, o)
+    return [_genera(p, chiave, base, model, prompt, width, height, negative, seed)]
+
+
+def generate(pid: str, prompt: str, width: int, height: int, negative: str | None = None,
+             seed: int | None = None, opzioni: dict | None = None) -> Image.Image:
+    return generate_n(pid, prompt, width, height, negative, seed, opzioni)[0]
+
+
+def _genera(p, chiave, base, model, prompt, width, height, negative, seed) -> Image.Image:
+    """Generazione con i servizi che ridanno una sola immagine."""
+    t = p["tipo"]
     if t == "gemini":
         testo = prompt + (f"\nAvoid: {negative}" if negative else "")
         return _gemini(p, chiave, base, model, [{"text": testo}], aspetto=rapporto(width, height))
@@ -811,6 +839,12 @@ def generate(pid: str, prompt: str, width: int, height: int, negative: str | Non
 def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None,
          opzioni: dict | None = None) -> Image.Image:
     """Image-to-image: la stessa immagine cambiata secondo il prompt. Ritorna la misura di ``img``."""
+    return edit_n(pid, img, prompt, strength, seed, opzioni)[0]
+
+
+def edit_n(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None,
+           opzioni: dict | None = None) -> list[Image.Image]:
+    """Come ``edit``, con tutte le varianti chieste con ``opzioni["n"]``."""
     p, chiave, base, model = _ctx(pid, "edit", opzioni)
     o = _opzioni(p, model, opzioni, "edit")
     t = p["tipo"]
@@ -819,6 +853,8 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     src = _da_mandare(p, model, img.convert("RGB"))
     if t == "openai":
         out = _openai_modifica(p, chiave, base, model, src, prompt, o)
+    elif o["n"] > 1:        # _opzioni l'ha gia' rifiutato: qui non si arriva
+        raise CloudError(f"{p['nome']} returns one image per call")
     elif t == "gemini":
         out = _gemini(p, chiave, base, model, [{"text": testo}, _parte_img(src)] + [
             _parte_img(_su_bianco(r)) for r in rif], aspetto=rapporto(*src.size))
@@ -840,7 +876,8 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     else:
         raise CloudError(f"{p['nome']} does not edit images")
     # con lo sfondo trasparente chiesto, l'alpha del risultato e' il risultato
-    return out.convert("RGBA" if o["background"] == "transparent" else "RGB").resize(img.size, Image.Resampling.LANCZOS)
+    modo = "RGBA" if o["background"] == "transparent" else "RGB"
+    return [x.convert(modo).resize(img.size, Image.Resampling.LANCZOS) for x in (out if isinstance(out, list) else [out])]
 
 
 def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: int | None = None,
@@ -859,7 +896,7 @@ def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: in
     istruzione = (f"Edit the first image: change ONLY the area that is white in the second image (a mask) so it "
                   f"shows: {prompt}. Keep everything else identical, same framing and size, seamless.")
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, o, mask=m)
+        out = _openai_modifica(p, chiave, base, model, src, prompt, o, mask=m)[0]
     elif t == "stability":
         out = _stability(p, chiave, base, "stable-image/edit/inpaint", {
             "prompt": prompt, "image": _file_png(src), "mask": _file_png(m, "mask.png"),

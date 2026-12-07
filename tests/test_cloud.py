@@ -11,8 +11,10 @@ import json
 import pytest
 from PIL import Image
 
-from pedit import ai, cloud, llm
+from pedit import ai, cloud, llm, render
 from pedit.store import EditError
+
+from conftest import px
 
 
 def _png(color=(0, 200, 0), size=(64, 48)):
@@ -560,6 +562,49 @@ def test_transparent_background_is_refused_where_it_cannot_work(store, finto):
     with pytest.raises(cloud.CloudError, match="only works with generate_image and edit_image"):
         cloud.inpaint("openai", Image.new("RGB", (64, 48)), Image.new("L", (64, 48), 255), "x",
                       opzioni={"background": "transparent"})
+    assert f.richieste == []
+
+
+def test_variants_land_in_a_group_with_the_first_visible(store, photo, finto):
+    a = store.add_image(path=photo, x=30, y=20)
+    cloud.imposta("openai", chiave="sk-test")
+    tre = {"data": [{"b64_json": _b64(c)} for c in ((255, 0, 0), (0, 255, 0), (0, 0, 255))]}
+    f = finto((200, tre), (200, {"data": tre["data"][:2]}), (200, {"data": tre["data"][:1]}))
+    v = store.generate_image("a lake", backend="openai", n=3)
+    assert f.json()["n"] == 3 and len(v["variants"]) == 3 and v["id"] == v["variants"][0]
+    g = store.project.layer(v["group"])
+    assert g.type == "group" and g.name == "Generated" and {x.id for x in g.children} == set(v["variants"])
+    assert [store.project.layer(i).visible for i in v["variants"]] == [True, False, False]
+    assert [store.project.layer(i).name for i in v["variants"]] == ["Generated #1", "Generated #2", "Generated #3"]
+    # la prima variante e' quella che si vede
+    assert px(render.render(store.project, store.base_dir), 200, 100)[:3] == (255, 0, 0)
+    store.undo()                                         # un undo solo toglie tutto il gruppo
+    assert [ly.id for ly in store.project.layers] == [a["id"]]
+    # edit: il gruppo va sopra l'originale, ogni variante al suo posto
+    v = store.edit_image("night", layer=a["id"], backend="openai", n=2)
+    assert _campo(f.richieste[1]["body"], "n") == b"2" and len(v["variants"]) == 2
+    assert [ly.id for ly in store.project.layers] == [a["id"], v["group"]]
+    assert all((store.project.layer(i).x, store.project.layer(i).y) == (30, 20) for i in v["variants"])
+    # una sola: un livello e basta, niente gruppo
+    v = store.generate_image("a lake", backend="openai")
+    assert f.json(2)["n"] == 1 and "variants" not in v and "group" not in v
+
+
+def test_variants_are_refused_where_they_cannot_work(store, finto):
+    store.add_fill(color="#808080")
+    cloud.imposta("openai", chiave="sk-test")
+    cloud.imposta("gemini", chiave="g")
+    f = finto()
+    with pytest.raises(EditError, match="n must be between 1 and 4"):
+        store.generate_image("x", backend="openai", n=5)
+    with pytest.raises(EditError, match="Google Gemini.*returns one image per call"):
+        store.generate_image("x", backend="gemini", n=2)
+    with pytest.raises(EditError, match="some-image-model returns one image per call: n needs a GPT Image 2.6"):
+        store.generate_image("x", backend="openai", model="some-image-model", n=2)
+    with pytest.raises(EditError, match="n only work with an online AI service"):
+        store.generate_image("x", n=2)
+    with pytest.raises(cloud.CloudError, match="only work with generate_image and edit_image"):
+        cloud.inpaint("openai", Image.new("RGB", (64, 48)), Image.new("L", (64, 48), 255), "x", opzioni={"n": 2})
     assert f.richieste == []
 
 

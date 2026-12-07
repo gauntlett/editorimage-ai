@@ -1011,7 +1011,7 @@ async def inpaint(box: list | None = None, prompt: str | None = None, ellipse: b
 async def generate_image(prompt: str, width: int | None = None, height: int | None = None,
                          negative: str | None = None, seed: int | None = None, fit: str = "cover",
                          backend: str = "auto", model: str | None = None, quality: str | None = None,
-                         complexity: str | None = None, background: str | None = None,
+                         complexity: str | None = None, background: str | None = None, n: int = 1,
                          project: str | None = None) -> dict:
     """Text-to-image with the local ComfyUI or an online service (backend=openai, gemini, stability,
     openrouter, replicate), placed on a new layer (fit cover/contain). An online service is asked for
@@ -1023,17 +1023,20 @@ async def generate_image(prompt: str, width: int | None = None, height: int | No
     complexity and size, so use low for drafts and go higher only when asked or when the result
     needs it.
     background="transparent" (GPT Image 2.6): the subject alone on a transparent layer, ready to
-    place over other layers: logos, stickers, cut-out objects. "opaque" forces a full background."""
+    place over other layers: logos, stickers, cut-out objects. "opaque" forces a full background.
+    n=2..4 (GPT Image 2.6): that many variants in one call, each paid as an image. They land in a group,
+    one layer each (returned in variants), the first visible and the others hidden: preview them one
+    at a time with set_layer(visible=...) and remove the ones not chosen."""
     s = _store(project)
     return await _off(s.generate_image, prompt, width, height, negative, seed, fit, None, backend,
-                      model=model, quality=quality, complexity=complexity, background=background)
+                      model=model, quality=quality, complexity=complexity, background=background, n=n)
 
 
 @_strumento()
 async def edit_image(prompt: str, layer: str | None = None, box: list | None = None, strength: float = 0.6,
                      backend: str = "auto", seed: int | None = None, model: str | None = None,
                      quality: str | None = None, complexity: str | None = None,
-                     references: list[str] | None = None, background: str | None = None,
+                     references: list[str] | None = None, background: str | None = None, n: int = 1,
                      project: str | None = None) -> dict:
     """Image-to-image: redo an image layer (or a box of the picture, or all of it) following the prompt
     ("make it winter", "watercolor style"). strength 0..1: low keeps it, high reinvents it. The result
@@ -1042,11 +1045,12 @@ async def edit_image(prompt: str, layer: str | None = None, box: list | None = N
     sent as reference images next to the one being edited, e.g. a product to place in the scene or a
     style to copy; say in the prompt what each is for. They may be hidden layers.
     background="transparent" (GPT Image 2.6): the result comes back without a background.
+    n=2..4 (GPT Image 2.6): variants in a group, first visible, as in generate_image.
     model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.edit_image, prompt, layer, box, strength, backend, seed,
                       model=model, quality=quality, complexity=complexity, references=references,
-                      background=background)
+                      background=background, n=n)
 
 
 @_strumento()

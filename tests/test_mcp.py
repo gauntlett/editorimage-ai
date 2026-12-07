@@ -127,12 +127,14 @@ def openai_finto(monkeypatch):
 
     buf = io.BytesIO()
     PILImage.new("RGBA", (64, 48), (0, 200, 0, 255)).save(buf, "PNG")
-    risposta = json.dumps({"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}] * 4}).encode()
+    una = {"b64_json": base64.b64encode(buf.getvalue()).decode()}
     viste = []
 
     def http(method, url, headers, body=None, timeout=300.0):
         viste.append(json.loads(body) if body[:1] == b"{" else body)
-        return 200, {}, risposta
+        # tante immagini quante ne chiede "n", come il servizio vero
+        n = viste[-1]["n"] if isinstance(viste[-1], dict) else int(body.split(b'name="n"\r\n\r\n')[1][:1])
+        return 200, {}, json.dumps({"data": [una] * n}).encode()
 
     monkeypatch.setattr(cloud, "_http", http)
     cloud.imposta("openai", chiave="sk-test")
@@ -186,6 +188,16 @@ def test_generate_and_edit_take_a_transparent_background(openai_finto):
     assert openai_finto[0]["background"] == "transparent" and "background" not in v
     run(ms.edit_image, prompt="cut it out", backend="openai", background="transparent")
     assert b'name="background"\r\n\r\ntransparent' in openai_finto[1]
+
+
+def test_generate_variants_answer_is_compact(openai_finto):
+    run(ms.project_create, width=100, height=100)
+    v = run(ms.generate_image, prompt="a lake seen from above at dawn", backend="openai", n=3)
+    assert openai_finto[0]["n"] == 3 and len(v["variants"]) == 3 and v["group"]
+    # niente eco degli argomenti: il prompt non torna indietro, ne' n
+    assert "prompt" not in v and "n" not in v and "a lake" not in json.dumps(v)
+    v = run(ms.edit_image, prompt="night", backend="openai", n=2)
+    assert len(v["variants"]) == 2
 
 
 def test_ai_services_without_keys():

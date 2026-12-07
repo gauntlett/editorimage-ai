@@ -208,6 +208,10 @@ function PerCall({ services, task, backend, value, onChange, refs }) {
         title="The result comes back without a background, as a cut-out layer. GPT Image 2.6 only">
         <input type="checkbox" checked={value.background === 'transparent'}
           onChange={e => set('background', e.target.checked ? 'transparent' : '')} /> Transparent background</label>}
+      {p.indirizzo_modificabile && ['generate', 'edit'].includes(task) && <label className="numfield wide"
+        title="Several versions in one run, each paid as an image. They land in a group: the first visible, the others hidden. GPT Image 2.6 only"><span>Variants</span>
+        <input type="number" min={1} max={4} value={value.n || 1}
+          onChange={e => set('n', Math.max(1, Math.min(4, Math.round(+e.target.value) || 1)))} /></label>}
       {conRiferimenti && <div className="numfield wide"
         title="Other layers sent as reference images with the one being edited (a product to place, a style to copy). Say in the prompt what each is for. GPT Image 2.6, Gemini or OpenRouter">
         <span>Reference layers</span>
@@ -223,7 +227,7 @@ function PerCall({ services, task, backend, value, onChange, refs }) {
 
 // solo le opzioni scelte: le altre non partono e restano alle impostazioni
 const scelte = o => Object.fromEntries(Object.entries(o).filter(
-  ([, v]) => v !== '' && v != null && v !== false && !(Array.isArray(v) && !v.length)))
+  ([k, v]) => v !== '' && v != null && v !== false && !(Array.isArray(v) && !v.length) && !(k === 'n' && v === 1)))
 
 const senzaServizi = (services, task) => !(services?.providers || []).some(p => p.pronto && p.fa.includes(task))
 
