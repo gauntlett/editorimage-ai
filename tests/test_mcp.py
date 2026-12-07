@@ -96,7 +96,8 @@ def test_ai_status_reports_missing_comfy():
 
 
 def test_instructions_mention_new_tools():
-    for frase in ("group_layers", "clip=true", "mask_stroke", "edit_image", "describe_image", "costano"):
+    for frase in ("group_layers", "clip=true", "mask_stroke", "edit_image", "describe_image", "costano",
+                  "quality", "complexity", "references=", "markup_layer", 'background="transparent"'):
         assert frase in ms.ISTRUZIONI
 
 

@@ -106,6 +106,12 @@ Scelte non ovvie:
 - **IA in rete solo se scelta**: `backend="auto"` usa un servizio a pagamento solo se l'utente l'ha
   reso predefinito (`cloud.scegli`). Le chiavi stanno in `~/.pedit/ai_api.json`, mai nel documento,
   e non passano dagli strumenti MCP. Nei test `cloud._http` e' sempre sostituita.
+- **Opzioni IA per chiamata** (`cloud.OPZIONI`: modello, qualita', complessita', riferimenti, sfondo,
+  varianti, segni): viaggiano in un solo dict da `Store` ad `ai` a `cloud`, che le convalida. Vincono
+  sulle impostazioni senza cambiarle. Un'opzione che il servizio (o l'IA locale) non sa onorare e' un
+  errore in chiaro, mai ignorata: chi paga deve avere quello che ha chiesto. Le opzioni nuove vanno solo a
+  GPT Image 2.6 o successivi (`cloud._gpt_image_26`); ogni altro modello, servizi compatibili OpenAI
+  compresi, riceve la richiesta di sempre.
 - **Il rumore ha un seme**: il render deve restare una funzione pura.
 - **Anteprime in cache per impronta** (`api.Session.revision`, sha1 del documento): un undo
   ritrova le anteprime gia' fatte.

@@ -78,7 +78,7 @@ never rewritten, and every step undoes with Ctrl+Z.
 | **Pixel art, cell by cell** | A pixel layer is a grid of cells stored as text: `add_pixel_layer(rows=["..aa..", ".abba."], palette={…})` draws a sprite at once, `pixel_paint` colors cells, lines, rectangles, ellipses and flood fills, `pixel_read` gives the grid back as ASCII art so the agent checks what it drew, and `preview(layer=…, grid=true)` numbers the cells. `source=<layer>` pixelates a photo into a few colors; changing a palette entry recolors the whole sprite. In the editor the brush paints whole cells. |
 | **The agent sees what it did** | `preview` returns the real rendered image (with an optional coordinate grid, or zoomed on a box). `analyze_image` measures exposure, clipping, colour cast and sharpness, so corrections are measured, not guessed. |
 | **It checks its own work** | `review_image` flags text cut by the edge or unreadable on its background, layers off the canvas, blown highlights, upscaled images — each with the tool that fixes it. |
-| **AI locally, or online with your key** | Background removal (rembg/ONNX), object removal and spot healing (OpenCV, or a numpy fallback), and — with [ComfyUI](https://github.com/comfyanonymous/ComfyUI) or an online service — text-to-image, image-to-image, generative fill, generative expand and model upscaling. Online services with your own API key: OpenAI (GPT Image), Google Gemini (Nano Banana), Stability AI, OpenRouter, Replicate (FLUX…), any OpenAI-compatible endpoint; image-to-text with Gemini, OpenAI, Claude or a local Ollama vision model. |
+| **AI locally, or online with your key** | Background removal (rembg/ONNX), object removal and spot healing (OpenCV, or a numpy fallback), and — with [ComfyUI](https://github.com/comfyanonymous/ComfyUI) or an online service — text-to-image, image-to-image, generative fill, generative expand and model upscaling. Online services with your own API key: OpenAI (GPT Image), Google Gemini (Nano Banana), Stability AI, OpenRouter, Replicate (FLUX…), any OpenAI-compatible endpoint; image-to-text with Gemini, OpenAI, Claude or a local Ollama vision model. With GPT Image 2.6: edits at the resolution and aspect ratio of your picture (up to 2560×1440 px), model, quality and complexity per call, reference images, transparent backgrounds, several variants at once, and edits guided by marks you draw on the picture. |
 | **The web, too** | `search_images` finds openly licensed photos on Openverse and Wikimedia Commons (no key) — or anywhere with your Brave Search key — and shows the agent a numbered contact sheet; `add_image(url=…)` downloads the chosen one into a layer, remembering its URL, license and author. `web_search` looks things up (Wikipedia without a key, the whole web with Brave) and `read_webpage` reads any page and lists its images. The **Web** button does the same by hand. Only public http(s) addresses, size-capped. |
 | **It remembers you, and asks** | `remember` keeps your preferences (usual sizes, brand colors and fonts, looks you like or hate) in `~/.pedit/MEMORIA.md`, and every new document starts with them. `ask_user` shows clickable questions in the editor for choices that are yours, and every export waits for your yes. Every conversation is kept in `~/.pedit/chat/`, even for a photo you never saved: reopen the document and the assistant knows where you left off, or pick any past chat from the history. Type `@` in the chat to mention a file. |
 | **Versions and your own looks** | `snapshot` keeps a named version before trying another direction; `compare_versions` says which layers changed and how much of the image (or shows both side by side); `restore_snapshot` goes back, with undo. `create_look` turns the filters of a layer into a look of yours, usable in every document. |
@@ -177,8 +177,13 @@ palette in the properties recolors the art.
   fill/gradient, paint, pixel art, adjustment and group layers.
 - **AI:** generate, generative fill, edit with AI (image-to-image, with strength), expand canvas,
   describe (image-to-text), upscale, remove background — each lets you pick local or an online
-  model. *AI models* holds the API keys (on this computer only, `~/.pedit/ai_api.json`) and which
-  model does what; *Auto* uses an online service only if you made it the default.
+  model. *AI models* holds the API keys (on this computer only, `~/.pedit/ai_api.json`), which
+  model does what (a list per task, with a hint on when to pick each) and, for OpenAI, the image
+  quality and complexity; *Auto* uses an online service only if you made it the default. With an
+  online model the Generate, Edit, Fill and Expand dialogs let you change model, quality and
+  complexity for that run only; Generate and Edit also offer a transparent background and up to
+  4 variants (they land in a group, the first one visible), and Edit takes reference layers and a
+  markup layer: draw an arrow or a circle on a paint layer to show the model what to change.
 - **Looks:** cinematic, black & white, warm, cool, faded film, vivid, matte, vintage, dramatic,
   clean portrait — each one an editable chain of filters.
 - **Looks of your own:** select a layer with filters and *Save as my look*; it shows up (pink border)
@@ -227,7 +232,8 @@ yet); its focus is non-destructive editing that both you and an AI agent can dri
 
 **Can I use generative fill and AI image generation without a GPU?**
 Yes. Paste an API key for OpenAI (GPT Image), Google Gemini (Nano Banana), Stability AI, Replicate
-(FLUX) or OpenRouter in *AI models*. With a GPU you can run everything locally through ComfyUI. Object
+(FLUX) or OpenRouter in *AI models*; OpenAI defaults to `gpt-image-2.6-sunburst`. You pay the service
+per image, and the price grows with quality and size. With a GPU you can run everything locally through ComfyUI. Object
 removal, spot healing and background removal also work offline on the CPU.
 
 **Does it describe images (image-to-text)?**

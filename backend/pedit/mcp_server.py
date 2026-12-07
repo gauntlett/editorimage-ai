@@ -83,6 +83,12 @@ misura prima di correggere, non correggere "a occhio" una foto gia' bruciata.
    cosa e' disponibile qui: chiedilo prima di promettere. I servizi in rete
    costano all'utente: backend="auto" li usa solo se ne ha scelto uno come
    predefinito; nominarne uno esplicitamente solo se l'utente lo chiede.
+   generate_image / edit_image / inpaint / expand_canvas accettano model,
+   quality e complexity per la singola chiamata (altrimenti valgono le
+   impostazioni di ai_services): il costo sale con quality, complexity e
+   misura, quindi bozze a quality=low e si sale solo se serve o se l'utente
+   lo chiede. edit_image prende anche references=[livelli] (immagini di
+   riferimento), background="transparent" e n (varianti in un gruppo).
    Per indicare al modello DOVE cambiare senza una maschera: disegna dei segni
    (cerchio, freccia) con paint_stroke su un livello di pittura nuovo, poi
    edit_image(markup_layer=<quel livello>) e nel prompt parla dei segni.

@@ -73,6 +73,8 @@ Le voci più recenti stanno in cima.
   il livello dei segni viene nascosto. Nell'editor: *Markup layer* nella finestra Edit.
 
 ### Cambiato
+- Le istruzioni per gli agenti (`mcp_server.ISTRUZIONI`) dicono quando usare le opzioni per
+  chiamata e che il costo sale con qualita', complessita' e misura. README e AGENTS.md aggiornati.
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI
   l'immagine ridotta a 1024 px e ricevevano una delle tre misure fisse, poi stirata sulla sorgente.
   Ora la richiesta ha il rapporto della sorgente (fra 1:3 e 3:1), lati multipli di 16 e fino a
