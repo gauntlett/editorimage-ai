@@ -783,12 +783,14 @@ def resize_canvas(width: int, height: int, anchor: str = "center", project: str 
 @_strumento()
 async def expand_canvas(left: float = 0, top: float = 0, right: float = 0, bottom: float = 0,
                         prompt: str | None = None, backend: str = "auto", seed: int | None = None,
+                        model: str | None = None, quality: str | None = None,
                         project: str | None = None) -> dict:
     """Generative expand: add px on each side and fill the new borders (a new top layer masked to them).
     No prompt = classic fill (fine for sky, walls, plain backgrounds); with prompt or an AI service =
-    generative."""
+    generative. model / quality: for this call only, as in generate_image."""
     s = _store(project)
-    return await _off(s.expand_canvas, left, top, right, bottom, prompt, backend, seed)
+    return await _off(s.expand_canvas, left, top, right, bottom, prompt, backend, seed,
+                      model=model, quality=quality)
 
 
 @_strumento()
@@ -990,33 +992,45 @@ async def subject_box(layer: str, project: str | None = None) -> dict:
 async def inpaint(box: list | None = None, prompt: str | None = None, ellipse: bool = False,
                   mask_path: str | None = None, feather: float = 6, backend: str = "auto",
                   seed: int | None = None, points: list | None = None, size: float = 30,
-                  project: str | None = None) -> dict:
+                  model: str | None = None, quality: str | None = None, project: str | None = None) -> dict:
     """Remove an object / fill an area: box=[x,y,w,h] document px, mask_path, or points=[[x,y],...] +
     size (a brush stroke: spot healing). No prompt = remove (classic fill). With prompt = generative
     fill (ComfyUI or an online service: backend=openai, gemini, stability, ...). The result is a patch
-    on a NEW layer with a soft mask: move, fade or delete it like any layer."""
+    on a NEW layer with a soft mask: move, fade or delete it like any layer.
+    model / quality: for this call only, as in generate_image."""
     s = _store(project)
-    return await _off(s.inpaint, box, prompt, ellipse, mask_path, feather, backend, seed, None, points, size)
+    return await _off(s.inpaint, box, prompt, ellipse, mask_path, feather, backend, seed, None, points, size,
+                      model=model, quality=quality)
 
 
 @_strumento()
 async def generate_image(prompt: str, width: int | None = None, height: int | None = None,
                          negative: str | None = None, seed: int | None = None, fit: str = "cover",
-                         backend: str = "auto", project: str | None = None) -> dict:
+                         backend: str = "auto", model: str | None = None, quality: str | None = None,
+                         project: str | None = None) -> dict:
     """Text-to-image with the local ComfyUI or an online service (backend=openai, gemini, stability,
-    openrouter, replicate), placed on a new layer (fit cover/contain)."""
+    openrouter, replicate), placed on a new layer (fit cover/contain). An online service is asked for
+    the document size (GPT Image 2.6: up to 2560x1440 px in total).
+    model / quality: for THIS call only, with an online service; omitted = the AI models settings
+    (see ai_services). quality (OpenAI-type): auto, low, medium, high, and xhigh, max on
+    GPT Image 2.6. The user pays per image: cost grows with quality and size, so use low for
+    drafts and go higher only when asked or when the result needs it."""
     s = _store(project)
-    return await _off(s.generate_image, prompt, width, height, negative, seed, fit, None, backend)
+    return await _off(s.generate_image, prompt, width, height, negative, seed, fit, None, backend,
+                      model=model, quality=quality)
 
 
 @_strumento()
 async def edit_image(prompt: str, layer: str | None = None, box: list | None = None, strength: float = 0.6,
-                     backend: str = "auto", seed: int | None = None, project: str | None = None) -> dict:
+                     backend: str = "auto", seed: int | None = None, model: str | None = None,
+                     quality: str | None = None, project: str | None = None) -> dict:
     """Image-to-image: redo an image layer (or a box of the picture, or all of it) following the prompt
     ("make it winter", "watercolor style"). strength 0..1: low keeps it, high reinvents it. The result
-    is a NEW layer above, same place and mask; the original stays below."""
+    is a NEW layer above, same place and mask; the original stays below.
+    model / quality: for this call only, as in generate_image."""
     s = _store(project)
-    return await _off(s.edit_image, prompt, layer, box, strength, backend, seed)
+    return await _off(s.edit_image, prompt, layer, box, strength, backend, seed,
+                      model=model, quality=quality)
 
 
 @_strumento()

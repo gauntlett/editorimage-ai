@@ -501,13 +501,39 @@ def _misura_openai(w: int, h: int, model: str) -> str:
 # --------------------------------------------------------------------------
 
 
-def _ctx(pid: str, compito: str) -> tuple[dict, str, str, str]:
+def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str, str, str]:
+    """Servizio, chiave, indirizzo e modello per ``compito``. ``opzioni["model"]`` vale per questa
+    chiamata al posto di quello delle impostazioni."""
     cfg = carica()
     p = provider(pid)
-    motivo = _pronto(p, cfg, compito)
+    model = str((opzioni or {}).get("model") or "").strip()
+    # con un modello dato a mano non serve che nelle impostazioni ce ne sia uno
+    motivo = _pronto(p, cfg) if model and compito in p["fa"] else _pronto(p, cfg, compito)
     if motivo:
         raise CloudError(motivo)
-    return p, _chiave(p, cfg), _indirizzo(p, cfg), modello(p, compito, cfg)
+    return p, _chiave(p, cfg), _indirizzo(p, cfg), model or modello(p, compito, cfg)
+
+
+# Opzioni di una singola chiamata (da Store, quindi da MCP, chat e UI). Vincono
+# sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
+# un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
+# quello chiesto.
+OPZIONI = ("model", "quality")
+
+
+def _opzioni(p: dict, model: str, opzioni: dict | None) -> dict:
+    """Le opzioni convalidate per ``p``/``model``, con le impostazioni dove la chiamata tace."""
+    o = {k: v for k, v in (opzioni or {}).items() if v not in (None, "", [])}
+    ignote = sorted(set(o) - set(OPZIONI))
+    if ignote:
+        raise CloudError(f"unknown AI option {', '.join(ignote)}; available: {', '.join(OPZIONI)}")
+    openai = p["tipo"] == "openai"
+    q = str(o.get("quality") or "").strip().lower()
+    if q and not openai:
+        raise CloudError(f"{p['nome']} has no quality option (only OpenAI-type services)")
+    if q and q not in QUALITA:
+        raise CloudError(f"quality must be one of {', '.join(QUALITA)}")
+    return {"quality": q or qualita(p)}
 
 
 def _auth(p: dict, chiave: str) -> dict:
@@ -682,11 +708,12 @@ def _anthropic_descrivi(p, chiave, base, model, img, domanda):
 
 
 def generate(pid: str, prompt: str, width: int, height: int, negative: str | None = None,
-             seed: int | None = None) -> Image.Image:
-    p, chiave, base, model = _ctx(pid, "generate")
+             seed: int | None = None, opzioni: dict | None = None) -> Image.Image:
+    p, chiave, base, model = _ctx(pid, "generate", opzioni)
+    o = _opzioni(p, model, opzioni)
     t = p["tipo"]
     if t == "openai":
-        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, qualita(p))
+        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, o["quality"])
     if t == "gemini":
         testo = prompt + (f"\nAvoid: {negative}" if negative else "")
         return _gemini(p, chiave, base, model, [{"text": testo}], aspetto=rapporto(width, height))
@@ -708,13 +735,15 @@ def generate(pid: str, prompt: str, width: int, height: int, negative: str | Non
     raise CloudError(f"{p['nome']} does not generate images")
 
 
-def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None) -> Image.Image:
+def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None,
+         opzioni: dict | None = None) -> Image.Image:
     """Image-to-image: la stessa immagine cambiata secondo il prompt. Ritorna la misura di ``img``."""
-    p, chiave, base, model = _ctx(pid, "edit")
+    p, chiave, base, model = _ctx(pid, "edit", opzioni)
+    o = _opzioni(p, model, opzioni)
     t = p["tipo"]
     src = _da_mandare(p, model, img.convert("RGB"))
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, quality=qualita(p))
+        out = _openai_modifica(p, chiave, base, model, src, prompt, quality=o["quality"])
     elif t == "gemini":
         out = _gemini(p, chiave, base, model, [{"text": prompt}, _parte_img(src)], aspetto=rapporto(*src.size))
     elif t == "stability":
@@ -737,21 +766,23 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     return out.convert("RGB").resize(img.size, Image.Resampling.LANCZOS)
 
 
-def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: int | None = None) -> Image.Image:
+def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: int | None = None,
+            opzioni: dict | None = None) -> Image.Image:
     """Rifa la zona bianca di ``mask``. Ritorna un'immagine grande come ``img``.
 
     I servizi senza maschera (Gemini, OpenRouter) ricevono la maschera come
     seconda immagine con un'istruzione; in ogni caso ``Store`` tiene solo la
     zona mascherata, quindi un ritocco fuori zona non passa.
     """
-    p, chiave, base, model = _ctx(pid, "inpaint")
+    p, chiave, base, model = _ctx(pid, "inpaint", opzioni)
+    o = _opzioni(p, model, opzioni)
     t = p["tipo"]
     src = _da_mandare(p, model, img.convert("RGB"))
     m = mask.convert("L").resize(src.size, Image.Resampling.BILINEAR)
     istruzione = (f"Edit the first image: change ONLY the area that is white in the second image (a mask) so it "
                   f"shows: {prompt}. Keep everything else identical, same framing and size, seamless.")
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, mask=m, quality=qualita(p))
+        out = _openai_modifica(p, chiave, base, model, src, prompt, mask=m, quality=o["quality"])
     elif t == "stability":
         out = _stability(p, chiave, base, "stable-image/edit/inpaint", {
             "prompt": prompt, "image": _file_png(src), "mask": _file_png(m, "mask.png"),

@@ -339,15 +339,15 @@ export default function App() {
       {dialog === 'generate' && <AIPrompt title="Generate image" task="generate" services={services}
         placeholder="a misty pine forest at dawn, cinematic light" hint="Lands on a new layer." onClose={() => setDialog(null)}
         onSettings={() => setDialog('services')}
-        onRun={(p, backend) => { setDialog(null); runAI('generate_image', { prompt: p, backend }, 'Generating…') }} />}
+        onRun={(p, backend, _f, opz) => { setDialog(null); runAI('generate_image', { prompt: p, backend, ...opz }, 'Generating…') }} />}
       {dialog === 'fill' && selection && <AIPrompt title="Generative fill" task="inpaint" services={services} placeholder="a wooden bench"
         hint="Fills the selection; the result is a new layer with a soft mask." onClose={() => setDialog(null)}
         onSettings={() => setDialog('services')}
-        onRun={(p, backend) => { setDialog(null); runAI('inpaint', { box: selBox, prompt: p, ellipse: selection.kind === 'ellipse', backend }, 'Filling…') }} />}
+        onRun={(p, backend, _f, opz) => { setDialog(null); runAI('inpaint', { box: selBox, prompt: p, ellipse: selection.kind === 'ellipse', backend, ...opz }, 'Filling…') }} />}
       {dialog === 'edit' && <AIPrompt title={dialogData?.layer ? 'Edit layer with AI' : 'Edit with AI'} task="edit" services={services} strength
         placeholder="make it a snowy winter evening" onClose={() => setDialog(null)} onSettings={() => setDialog('services')}
         hint="Image-to-image. Low strength keeps the picture, high reinvents it. The result is a new layer above; the original stays."
-        onRun={(p, backend, strength) => { setDialog(null); runAI('edit_image', { prompt: p, backend, strength, ...dialogData }, 'Editing…') }} />}
+        onRun={(p, backend, strength, opz) => { setDialog(null); runAI('edit_image', { prompt: p, backend, strength, ...opz, ...dialogData }, 'Editing…') }} />}
       {dialog === 'expand' && project && <Expand project={project} services={services} onClose={() => setDialog(null)}
         onRun={b => { setDialog(null); runAI('expand_canvas', b, 'Expanding…') }} />}
       {dialog === 'describe' && <Describe target={dialogData || {}} services={services} onClose={() => setDialog(null)}

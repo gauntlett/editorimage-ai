@@ -45,6 +45,11 @@ Le voci più recenti stanno in cima.
   due parole su quando sceglierli. Per i servizi tipo OpenAI c'e' la qualita' (`auto`, `low`,
   `medium`, `high`, `xhigh`, `max`), anche da `ai_services(quality=...)`: vale per generare,
   modificare e riempire. Il predefinito di OpenAI e' `gpt-image-2.6-sunburst`.
+- **Modello e qualita' per singola chiamata**: `generate_image`, `edit_image`, `inpaint` ed
+  `expand_canvas` accettano `model` e `quality`, che valgono per quella chiamata al posto delle
+  impostazioni di *AI models*. Nell'editor le finestre Generate, Edit, Generative fill ed Expand
+  mostrano le due scelte quando il motore e' un servizio in rete. Un'opzione chiesta a chi non la
+  capisce (IA locale, servizio senza qualita') e' un errore chiaro, non viene ignorata.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI

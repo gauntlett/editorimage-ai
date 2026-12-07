@@ -73,6 +73,13 @@ def _in_rete(fn, *args, **kwargs):
         raise AIError(str(exc)) from exc
 
 
+def _solo_in_rete(opzioni: dict | None) -> None:
+    """Le opzioni di una chiamata (modello, qualita'...) le capisce solo un servizio in rete."""
+    if opzioni:
+        raise AIError(f"{', '.join(sorted(opzioni))} only work with an online AI service: name one with "
+                      f"backend= ({', '.join(cloud.ids())}) or make one the default in AI models settings")
+
+
 # --------------------------------------------------------------------------
 # scontorno
 # --------------------------------------------------------------------------
@@ -165,16 +172,18 @@ def _multipli_8(img: Image.Image, mask: Image.Image, lato: int = 768) -> tuple[I
 
 
 def fill(img: Image.Image, mask: Image.Image, prompt: str | None = None, backend: str = "auto",
-         seed: int | None = None) -> tuple[Image.Image, str]:
+         seed: int | None = None, opzioni: dict | None = None) -> tuple[Image.Image, str]:
     """Riempie la zona bianca di ``mask``. Ritorna l'immagine e il motore usato.
 
     Con un prompt (o ``backend="comfyui"``) il riempimento e' generativo e
-    vuole ComfyUI; senza, e' la rimozione classica.
+    vuole ComfyUI; senza, e' la rimozione classica. ``opzioni``: quelle di
+    ``cloud.OPZIONI``, solo per questa chiamata e solo per un servizio in rete.
     """
     pid = _servizio("inpaint", backend) if (prompt or backend not in LOCALI) else None
     if pid:
         return _in_rete(cloud.inpaint, pid, img.convert("RGB"), mask, prompt or "clean background, seamless",
-                        seed=seed), pid
+                        seed=seed, opzioni=opzioni), pid
+    _solo_in_rete(opzioni)
     if backend not in ("auto", "comfyui", "opencv", "diffusion"):
         raise AIError("backend must be auto, comfyui, opencv, diffusion or an AI service")
     if backend == "comfyui" or (backend == "auto" and prompt):
@@ -199,12 +208,14 @@ def fill(img: Image.Image, mask: Image.Image, prompt: str | None = None, backend
 
 def generate(prompt: str, width: int, height: int, negative: str | None = None,
              seed: int | None = None, backend: str = "auto",
-             pieno: tuple[int, int] | None = None) -> tuple[Image.Image, str]:
+             pieno: tuple[int, int] | None = None, opzioni: dict | None = None) -> tuple[Image.Image, str]:
     """``width`` x ``height`` e' la misura per ComfyUI; ``pieno`` quella da chiedere a un servizio
     in rete, che la porta da solo entro i suoi limiti (predefinito: la stessa)."""
     pid = _servizio("generate", backend)
     if pid:
-        return _in_rete(cloud.generate, pid, prompt, *(pieno or (width, height)), negative, seed), pid
+        return _in_rete(cloud.generate, pid, prompt, *(pieno or (width, height)), negative, seed,
+                        opzioni=opzioni), pid
+    _solo_in_rete(opzioni)
     if not comfy.available():
         raise AIError(f"image generation needs ComfyUI running locally ({comfy.config()['url']}) "
                       "or an online AI service with a key (AI models settings)")
@@ -212,11 +223,12 @@ def generate(prompt: str, width: int, height: int, negative: str | None = None,
 
 
 def edit(img: Image.Image, prompt: str, strength: float = 0.6, seed: int | None = None,
-         backend: str = "auto") -> tuple[Image.Image, str]:
+         backend: str = "auto", opzioni: dict | None = None) -> tuple[Image.Image, str]:
     """Image-to-image: ``img`` cambiata secondo il prompt, stessa misura."""
     pid = _servizio("edit", backend)
     if pid:
-        return _in_rete(cloud.edit, pid, img, prompt, strength, seed), pid
+        return _in_rete(cloud.edit, pid, img, prompt, strength, seed, opzioni=opzioni), pid
+    _solo_in_rete(opzioni)
     if not comfy.available():
         raise AIError(f"image-to-image needs ComfyUI running locally ({comfy.config()['url']}) "
                       "or an online AI service with a key (AI models settings)")

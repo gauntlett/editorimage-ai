@@ -319,7 +319,7 @@ def test_edit_image_layer_goes_above(store, photo, monkeypatch):
     store.set_mask(a["id"], kind="ellipse", box=[30, 20, 100, 100])
     visti = {}
 
-    def finto(img, prompt, strength, seed, backend="auto"):
+    def finto(img, prompt, strength, seed, backend="auto", opzioni=None):
         visti.update(size=img.size, prompt=prompt, strength=strength, backend=backend)
         return Image.new("RGB", img.size, (0, 255, 0)), "openai"
 

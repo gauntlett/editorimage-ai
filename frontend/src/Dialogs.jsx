@@ -171,6 +171,37 @@ function Backend({ services, task, value, onChange }) {
   )
 }
 
+// il servizio in rete che un motore scelto usera' davvero (null = IA locale)
+function servizioDi(services, task, backend) {
+  const ps = services?.providers || []
+  const p = backend === 'auto' ? ps.find(x => x.id === services?.default) : ps.find(x => x.id === backend)
+  return p && p.pronto && p.fa.includes(task) ? p : null
+}
+
+// Opzioni di UNA chiamata a un servizio in rete: vuote = quelle di AI models.
+// Tutti i servizi hanno un modello; qualita' solo quelli tipo OpenAI.
+function PerCall({ services, task, backend, value, onChange }) {
+  const p = servizioDi(services, task, backend)
+  if (!p) return null
+  const set = (k, v) => onChange({ ...value, [k]: v })
+  return (
+    <>
+      <label className="numfield wide" title="Model for this run only"><span>Model (this run)</span>
+        <ModelPick value={value.model || ''} options={p.suggeriti_per?.[task] ?? p.suggeriti} notes={p.note_modelli}
+          empty={`AI models setting (${p.modelli[task] || 'none'})`} onChange={v => set('model', v)} /></label>
+      {p.indirizzo_modificabile && <label className="numfield wide"
+        title="Quality for this run only: higher costs more. xhigh and max only on GPT Image 2.6"><span>Quality</span>
+        <select value={value.quality || ''} onChange={e => set('quality', e.target.value)}>
+          <option value="">{`AI models setting (${p.qualita || 'not set'})`}</option>
+          {QUALITA.filter(Boolean).map(q => <option key={q} value={q}>{`${q} — ${NOTE_QUALITA[q]}`}</option>)}
+        </select></label>}
+    </>
+  )
+}
+
+// solo le opzioni scelte: le altre non partono e restano alle impostazioni
+const scelte = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false))
+
 const senzaServizi = (services, task) => !(services?.providers || []).some(p => p.pronto && p.fa.includes(task))
 
 // prompt + motore (+ forza per image-to-image): generare, riempire, modificare
@@ -178,12 +209,15 @@ export function AIPrompt({ title, placeholder, hint, task, services, strength, o
   const [text, setText] = useState('')
   const [backend, setBackend] = useState('auto')
   const [forza, setForza] = useState(0.6)
-  const via = () => text.trim() && onRun(text.trim(), backend, forza)
+  const [opz, setOpz] = useState({})
+  const cambiaBackend = b => { setBackend(b); setOpz({}) }
+  const via = () => text.trim() && onRun(text.trim(), backend, forza, servizioDi(services, task, backend) ? scelte(opz) : {})
   return (
     <Modal title={title} onClose={onClose}>
       <textarea autoFocus rows={3} value={text} placeholder={placeholder} onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) via() }} />
-      <Backend services={services} task={task} value={backend} onChange={setBackend} />
+      <Backend services={services} task={task} value={backend} onChange={cambiaBackend} />
+      <PerCall services={services} task={task} backend={backend} value={opz} onChange={setOpz} />
       {strength && <label className="slider"><span>Strength</span>
         <input type="range" min={0.1} max={1} step={0.05} value={forza} onChange={e => setForza(+e.target.value)} />
         <span className="num">{forza.toFixed(2)}</span></label>}
@@ -201,8 +235,11 @@ export function Expand({ project, services, onRun, onClose }) {
   const [m, setM] = useState({ left: 0, top: 0, right: 0, bottom: 0 })
   const [prompt, setPrompt] = useState('')
   const [backend, setBackend] = useState('auto')
+  const [opz, setOpz] = useState({})
   const lato = Math.max(project.width, project.height)
   const W = project.width + m.left + m.right, H = project.height + m.top + m.bottom
+  // con Auto e senza prompt i bordi li chiude la rimozione classica, anche se c'e' un servizio predefinito
+  const online = (backend !== 'auto' || !!prompt.trim()) && !!servizioDi(services, 'inpaint', backend)
   return (
     <Modal title="Expand canvas (generative)" onClose={onClose}>
       <div className="row wrap">
@@ -218,13 +255,15 @@ export function Expand({ project, services, onRun, onClose }) {
       </div>
       <p className="hint">New size {W}×{H}px. The new borders go on a new top layer masked to them: the original layers stay untouched.</p>
       <textarea rows={2} value={prompt} placeholder="What is outside the frame? (optional)" onChange={e => setPrompt(e.target.value)} />
-      <Backend services={services} task="inpaint" value={backend} onChange={setBackend} />
+      <Backend services={services} task="inpaint" value={backend} onChange={b => { setBackend(b); setOpz({}) }} />
+      {online && <PerCall services={services} task="inpaint" backend={backend} value={opz} onChange={setOpz} />}
       <p className="hint">Auto (local) without a prompt fills the borders with the classic remover: fine for sky, walls, plain backgrounds.
         For real new content use a prompt with ComfyUI or an online model.</p>
       <div className="modal-foot">
         <button onClick={onClose}>Cancel</button>
         <button className="primary" disabled={m.left + m.top + m.right + m.bottom === 0}
-          onClick={() => onRun({ ...m, prompt: prompt.trim() || null, backend })}>Expand</button>
+          onClick={() => onRun({ ...m, prompt: prompt.trim() || null, backend,
+            ...(online ? scelte(opz) : {}) })}>Expand</button>
       </div>
     </Modal>
   )
@@ -275,7 +314,7 @@ const ALTRO = '__other__'
 
 // Elenco a tendina con TUTTI i modelli suggeriti (un <datalist> filtra sul testo
 // gia' scritto e ne mostra uno solo), piu' "Other…" per scrivere un id a mano.
-function ModelPick({ value, options, notes, onChange }) {
+function ModelPick({ value, options, notes, onChange, empty }) {
   const [custom, setCustom] = useState(false)
   if (custom) {
     return <input autoFocus value={value} placeholder="model id" onChange={e => onChange(e.target.value)}
@@ -284,7 +323,7 @@ function ModelPick({ value, options, notes, onChange }) {
   const opts = [...new Set([value, ...(options || [])].filter(Boolean))]
   return (
     <select value={value} onChange={e => (e.target.value === ALTRO ? setCustom(true) : onChange(e.target.value))}>
-      {!value && <option value="">(default)</option>}
+      {(empty || !value) && <option value="">{empty || '(default)'}</option>}
       {opts.map(m => <option key={m} value={m}>{notes?.[m] ? `${m} — ${notes[m]}` : m}</option>)}
       <option value={ALTRO}>Other…</option>
     </select>

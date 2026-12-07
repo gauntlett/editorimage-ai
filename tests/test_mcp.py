@@ -115,6 +115,45 @@ def test_groups_clip_mask_and_clone_from_mcp():
     assert out["done"] == 1
 
 
+@pytest.fixture
+def openai_finto(monkeypatch):
+    """OpenAI con una chiave e ``cloud._http`` finta: ritorna le richieste viste (JSON o bytes)."""
+    import base64
+    import io
+
+    from PIL import Image as PILImage
+
+    from pedit import cloud
+
+    buf = io.BytesIO()
+    PILImage.new("RGBA", (64, 48), (0, 200, 0, 255)).save(buf, "PNG")
+    risposta = json.dumps({"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}] * 4}).encode()
+    viste = []
+
+    def http(method, url, headers, body=None, timeout=300.0):
+        viste.append(json.loads(body) if body[:1] == b"{" else body)
+        return 200, {}, risposta
+
+    monkeypatch.setattr(cloud, "_http", http)
+    cloud.imposta("openai", chiave="sk-test")
+    return viste
+
+
+def test_ai_tools_take_model_and_quality_per_call(openai_finto):
+    run(ms.project_create, width=100, height=100)
+    run(ms.add_fill, color="#808080")
+    v = run(ms.generate_image, prompt="a lake", backend="openai", model="gpt-image-2.6-flare", quality="low")
+    assert openai_finto[0]["model"] == "gpt-image-2.6-flare" and openai_finto[0]["quality"] == "low"
+    # risposta compatta: niente eco degli argomenti
+    assert "quality" not in v and "model" not in v and v["backend"] == "openai"
+    run(ms.edit_image, prompt="night", backend="openai", quality="high")
+    run(ms.inpaint, box=[10, 10, 30, 30], prompt="a ball", backend="openai", quality="high")
+    run(ms.expand_canvas, left=16, backend="openai", quality="high")
+    assert all(b'name="quality"\r\n\r\nhigh' in corpo for corpo in openai_finto[1:]) and len(openai_finto) == 4
+    with pytest.raises(Exception, match="quality must be one of"):
+        run(ms.generate_image, prompt="x", backend="openai", quality="ultra")
+
+
 def test_ai_services_without_keys():
     st = run(ms.ai_services)
     ids = {s["id"] for s in st["services"]}

@@ -369,6 +369,54 @@ def test_store_expand_with_service(store, finto, photo):
     assert b"continue the scene" in f.richieste[0]["body"]
 
 
+def test_per_call_model_and_quality_win_over_settings(store, finto):
+    store.add_fill(color="#808080")
+    cloud.imposta("openai", chiave="sk-test", quality="low")
+    f = finto(*[(200, {"data": [{"b64_json": _b64()}]})] * 5)
+    store.generate_image("a lake", backend="openai")
+    assert f.json()["model"] == "gpt-image-2.6-sunburst" and f.json()["quality"] == "low"
+    store.generate_image("a lake", backend="openai", model="gpt-image-2.6-flare", quality="High")
+    assert f.json(1)["model"] == "gpt-image-2.6-flare" and f.json(1)["quality"] == "high"
+    store.edit_image("night", backend="openai", quality="medium")
+    assert _campo(f.richieste[2]["body"], "quality") == b"medium"
+    store.inpaint([10, 10, 40, 40], prompt="a ball", backend="openai", model="gpt-image-2.6-flare")
+    assert _campo(f.richieste[3]["body"], "model") == b"gpt-image-2.6-flare"
+    assert _campo(f.richieste[3]["body"], "quality") == b"low"
+    store.expand_canvas(left=16, backend="openai", quality="max")
+    assert _campo(f.richieste[4]["body"], "quality") == b"max"
+    # le impostazioni non sono cambiate
+    assert cloud.qualita(cloud.provider("openai")) == "low"
+    assert cloud.modello(cloud.provider("openai"), "generate") == "gpt-image-2.6-sunburst"
+
+
+def test_per_call_options_are_checked(store, finto):
+    store.add_fill(color="#808080")
+    cloud.imposta("openai", chiave="sk-test")
+    cloud.imposta("gemini", chiave="g-key")
+    f = finto()
+    with pytest.raises(EditError, match="quality must be one of"):
+        store.generate_image("x", backend="openai", quality="ultra")
+    with pytest.raises(EditError, match="Gemini.*has no quality option"):
+        store.edit_image("x", backend="gemini", quality="high")
+    # senza un servizio in rete l'opzione non ha chi la capisca: meglio dirlo che ignorarla
+    with pytest.raises(EditError, match="quality only work with an online AI service"):
+        store.generate_image("x", quality="high")
+    with pytest.raises(EditError, match="model only work with an online AI service"):
+        store.inpaint([10, 10, 40, 40], model="gpt-image-2.6-flare")
+    assert f.richieste == []
+
+
+def test_per_call_model_needs_no_model_in_settings(finto):
+    cloud.imposta("custom", chiave="k", indirizzo="http://localhost:8080/v1")
+    with pytest.raises(cloud.CloudError, match="type the model"):
+        cloud.generate("custom", "x", 512, 512)
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    cloud.generate("custom", "x", 512, 512, opzioni={"model": "flux"})
+    assert f.json()["model"] == "flux"
+    with pytest.raises(cloud.CloudError, match="unknown AI option"):
+        cloud.generate("custom", "x", 512, 512, opzioni={"model": "flux", "steps": 4})
+
+
 def test_ai_status_lists_online_services():
     cloud.imposta("gemini", chiave="g")
     st = ai.status(check_comfy=False)
