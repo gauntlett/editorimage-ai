@@ -50,7 +50,7 @@ PROVIDERS: list[dict] = [
      "base": "https://api.openai.com/v1",
      "fa": {"generate": "gpt-image-2.6-sunburst", "edit": "gpt-image-2.6-sunburst",
             "inpaint": "gpt-image-2.6-sunburst", "describe": "gpt-5-mini"},
-     "suggeriti": ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "dall-e-3", "gpt-5", "gpt-5-mini"],
+     "suggeriti": ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-5", "gpt-5-mini"],
      "nota": "Key from platform.openai.com. The same key as the assistant works."},
     {"id": "gemini", "nome": "Google Gemini (Nano Banana)", "tipo": "gemini", "chiave": True, "env": "GEMINI_API_KEY",
      "base": "https://generativelanguage.googleapis.com/v1beta",
@@ -96,13 +96,13 @@ PROVIDERS: list[dict] = [
 ]
 
 # Modelli suggeriti PER COMPITO: un modello che descrive (gpt-5) non fa immagini,
-# e uno che fa immagini non descrive; dall-e-3 non modifica. Un servizio o un
+# e uno che fa immagini non descrive. Un servizio o un
 # compito che manca qui ripiega sull'elenco "suggeriti" del servizio.
 _OPENAI_IMG = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"]
 _GEMINI_IMG = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"]
 _OPENROUTER_IMG = ["google/gemini-2.5-flash-image", "openai/gpt-5-image"]
 PER_COMPITO: dict[str, dict[str, list[str]]] = {
-    "openai": {"generate": _OPENAI_IMG + ["dall-e-3"], "edit": _OPENAI_IMG, "inpaint": _OPENAI_IMG,
+    "openai": {"generate": _OPENAI_IMG, "edit": _OPENAI_IMG, "inpaint": _OPENAI_IMG,
                "describe": ["gpt-5", "gpt-5-mini"]},
     "gemini": {"generate": _GEMINI_IMG, "edit": _GEMINI_IMG, "inpaint": _GEMINI_IMG,
                "describe": ["gemini-2.5-flash", "gemini-2.5-pro"]},
@@ -124,7 +124,6 @@ def suggeriti(p: dict, compito: str) -> list[str]:
 NOTE_MODELLI: dict[str, str] = {
     "gpt-image-2.6-sunburst": "best for edits (recommended)",
     "gpt-image-2.6-flare": "faster, a bit less detail",
-    "dall-e-3": "generate only, old",
     "gpt-5": "best image descriptions",
     "gpt-5-mini": "cheaper, fine for most descriptions",
 }
@@ -448,10 +447,6 @@ def rapporto(w: int, h: int, scelte: tuple[str, ...] = _RAPPORTI) -> str:
 
 
 def _misura_openai(w: int, h: int, model: str) -> str:
-    if model.startswith("dall-e-2"):
-        return "1024x1024"
-    if model.startswith("dall-e-3"):
-        return {"1:1": "1024x1024", "16:9": "1792x1024", "9:16": "1024x1792"}[rapporto(w, h, ("1:1", "16:9", "9:16"))]
     return {"1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536"}[rapporto(w, h, ("1:1", "3:2", "2:3"))]
 
 
@@ -476,6 +471,7 @@ def _auth(p: dict, chiave: str) -> dict:
 # ---- OpenAI e compatibili ---------------------------------------------------
 
 def _openai_risultato(p: dict, j: dict) -> Image.Image:
+    # GPT Image risponde sempre in base64; "url" resta per i servizi compatibili
     data = (j.get("data") or [{}])[0]
     if data.get("b64_json"):
         return _immagine(base64.b64decode(data["b64_json"]))
@@ -487,9 +483,7 @@ def _openai_risultato(p: dict, j: dict) -> Image.Image:
 def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, quality=""):
     body = {"model": model, "prompt": prompt + (f"\nAvoid: {negative}" if negative else ""), "n": 1,
             "size": _misura_openai(w, h, model)}
-    if model.startswith("dall-e"):
-        body["response_format"] = "b64_json"
-    elif quality:
+    if quality:
         body["quality"] = quality
     return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/generations", _auth(p, chiave), body))
 
@@ -503,9 +497,7 @@ def _openai_modifica(p, chiave, base, model, img, prompt, mask=None, quality="")
         m = Image.new("RGBA", img.size, (0, 0, 0, 255))
         m.putalpha(Image.eval(mask.convert("L").resize(img.size), lambda v: 255 - v))
         campi["mask"] = ("mask.png", _png(m), "image/png")
-    if model.startswith("dall-e"):
-        campi["response_format"] = "b64_json"
-    elif quality:
+    if quality:
         campi["quality"] = quality
     corpo, ctype = _multipart(campi)
     stato, _, risposta = _http("POST", f"{base}/images/edits", {**_auth(p, chiave), "Content-Type": ctype}, corpo)

@@ -47,6 +47,9 @@ Le voci più recenti stanno in cima.
   modificare e riempire. Il predefinito di OpenAI e' `gpt-image-2.6-sunburst`.
 
 ### Cambiato
+- **Via DALL·E**: OpenAI ha spento `dall-e-2` e `dall-e-3`. Non sono piu' fra i modelli suggeriti e
+  le richieste non mandano piu' `response_format` (GPT Image risponde sempre in base64). Un servizio
+  compatibile che risponde con un indirizzo si legge come prima.
 - L'assistente via API si fermava dopo 16 giri: un fotomontaggio ne vuole di piu' (ora 80).
 - Le modifiche dell'assistente in chat passano sotto lo stesso lucchetto della UI; domande,
   anteprime e ricerche restano fuori.

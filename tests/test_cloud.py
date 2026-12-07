@@ -109,6 +109,19 @@ def test_openai_generate(finto):
     assert img.size == (64, 48)
 
 
+def test_openai_never_sends_response_format(finto):
+    # GPT Image lo rifiuta: serviva solo a DALL-E, che non c'e' piu'
+    cloud.imposta("openai", chiave="sk-test", modelli={"generate": "dall-e-3", "edit": "dall-e-2"})
+    f = finto((200, {"data": [{"b64_json": _b64()}]}), (200, {"data": [{"url": "https://x.test/a.png"}]}),
+              (200, _png()))
+    cloud.generate("openai", "a cat", 1600, 900)
+    assert "response_format" not in f.json() and f.json()["size"] == "1536x1024"
+    out = cloud.edit("openai", Image.new("RGB", (64, 48)), "night")
+    assert b"response_format" not in f.richieste[1]["body"]
+    # un servizio compatibile che risponde con un indirizzo si legge ancora
+    assert f.richieste[2]["url"] == "https://x.test/a.png" and out.size == (64, 48)
+
+
 def test_openai_quality_sent_when_set(finto):
     cloud.imposta("openai", chiave="sk-test", quality="Medium")
     f = finto((200, {"data": [{"b64_json": _b64()}]}))
@@ -127,7 +140,7 @@ def test_openai_quality_sent_when_set(finto):
 def test_suggestions_are_per_task():
     o = next(p for p in cloud.stato()["providers"] if p["id"] == "openai")
     assert "gpt-5-mini" not in o["suggeriti_per"]["edit"]
-    assert "dall-e-3" not in o["suggeriti_per"]["inpaint"]
+    assert not any("dall-e" in m for m in o["suggeriti"] + sum(o["suggeriti_per"].values(), []))
     assert o["suggeriti_per"]["describe"] == ["gpt-5", "gpt-5-mini"]
 
 
