@@ -1520,8 +1520,10 @@ class Store:
         W, H = self.project.width, self.project.height
         k = 1024 / max(W, H)
         gw, gh = width or int(W * k), height or int(H * k)
+        # a un servizio in rete si chiede la misura del documento: la riduce lui a quella che sa fare
+        pieno = (gw, gh) if (width or height) else (W, H)
         try:
-            img, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend)
+            img, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend, pieno=pieno)
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():

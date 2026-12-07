@@ -105,8 +105,64 @@ def test_openai_generate(finto):
     r = f.richieste[0]
     assert r["url"] == "https://api.openai.com/v1/images/generations"
     assert r["headers"]["Authorization"] == "Bearer sk-test"
-    assert f.json() == {"model": "gpt-image-2.6-sunburst", "prompt": "a cat", "n": 1, "size": "1536x1024"}
+    assert f.json() == {"model": "gpt-image-2.6-sunburst", "prompt": "a cat", "n": 1, "size": "1536x864"}
     assert img.size == (64, 48)
+
+
+def test_gpt_image_2_sizes_follow_the_source():
+    for w, h in [(4032, 3024), (3024, 4032), (1600, 900), (200, 100), (64, 64), (5000, 500), (300, 2000),
+                 (2560, 1440), (1920, 1920), (1023, 767), (8000, 8000)]:
+        W, H = cloud._misura_libera(w, h)
+        assert W % 16 == 0 and H % 16 == 0 and max(W, H) <= 3840
+        assert 655_360 <= W * H <= 2560 * 1440
+        assert max(W, H) <= 3 * min(W, H)
+        r = min(3.0, max(1 / 3, w / h))
+        assert abs(W / H - r) / r < 0.03, (w, h, W, H)
+        assert cloud._misura_libera(W, H) == (W, H)       # una misura ammessa resta quella
+    assert cloud._misura_libera(4032, 3024) == (2176, 1632)   # 4:3, sotto il tetto di 2560x1440
+    assert cloud._misura_libera(2560, 1440) == (2560, 1440)
+    for nuovo in ("gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "GPT-Image-2.6-Flare-2026-11-03",
+                  "gpt-image-2.7-x", "gpt-image-3"):
+        assert cloud._gpt_image_26(nuovo) and cloud._misura_openai(1600, 900, nuovo) == "1536x864"
+    # tutto il resto (servizi compatibili, id che non si conoscono): le tre misure fisse
+    for altro in ("gpt-image-2", "gpt-image-2.5-flare", "flux", "chatgpt-image-latest", "gpt-5", ""):
+        assert not cloud._gpt_image_26(altro) and cloud._misura_openai(1600, 900, altro) == "1536x1024"
+
+
+def _campo(corpo: bytes, nome: str) -> bytes:
+    """Il contenuto di un campo di una richiesta multipart."""
+    parte = corpo.split(b'name="' + nome.encode() + b'"', 1)[1]
+    return parte.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0]
+
+
+def test_openai_edit_keeps_resolution_and_aspect(finto):
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64(size=(2176, 1632))}]}))
+    out = cloud.edit("openai", Image.new("RGB", (4032, 3024), (9, 9, 9)), "night")
+    corpo = f.richieste[0]["body"]
+    assert _campo(corpo, "size") == b"2176x1632"
+    # l'immagine parte gia' a quella misura: entrata e uscita hanno lo stesso rapporto
+    assert Image.open(io.BytesIO(_campo(corpo, "image"))).size == (2176, 1632)
+    assert out.size == (4032, 3024)
+
+
+def test_openai_inpaint_mask_matches_the_image(finto):
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64(size=(1152, 576))}]}))
+    cloud.inpaint("openai", Image.new("RGB", (200, 100)), Image.new("L", (200, 100), 255), "grass")
+    corpo = f.richieste[0]["body"]
+    assert Image.open(io.BytesIO(_campo(corpo, "image"))).size == Image.open(io.BytesIO(_campo(corpo, "mask"))).size
+    assert _campo(corpo, "size") == b"%dx%d" % Image.open(io.BytesIO(_campo(corpo, "mask"))).size
+
+
+def test_other_models_keep_the_fixed_sizes(finto):
+    cloud.imposta("custom", chiave="k", indirizzo="http://localhost:8080/v1", modelli={"edit": "flux-kontext"})
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    out = cloud.edit("custom", Image.new("RGB", (4032, 3024)), "night")
+    corpo = f.richieste[0]["body"]
+    assert _campo(corpo, "size") == b"1536x1024"
+    assert Image.open(io.BytesIO(_campo(corpo, "image"))).size == (1024, 768)
+    assert out.size == (4032, 3024)
 
 
 def test_openai_never_sends_response_format(finto):
@@ -272,6 +328,16 @@ def test_store_generate_with_a_named_service(store, finto):
     finto((200, {"data": [{"b64_json": _b64(size=(1024, 1024))}]}))
     v = store.generate_image("a lake", backend="openai")
     assert v["backend"] == "openai" and v["type"] == "image"
+
+
+def test_store_generate_asks_the_document_size(store, finto):
+    cloud.imposta("openai", chiave="sk-test")
+    W, H = store.project.width, store.project.height
+    f = finto((200, {"data": [{"b64_json": _b64()}]}), (200, {"data": [{"b64_json": _b64()}]}))
+    store.generate_image("a lake", backend="openai")
+    assert f.json()["size"] == "%dx%d" % cloud._misura_libera(W, H)
+    store.generate_image("a lake", width=1024, height=1024, backend="openai")
+    assert f.json(1)["size"] == "1024x1024"
 
 
 def test_store_inpaint_uses_default_service_with_prompt(store, finto):

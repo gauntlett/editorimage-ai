@@ -32,7 +32,9 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -428,6 +430,16 @@ def _scarica(url: str) -> Image.Image:
     return _immagine(corpo)
 
 
+def _da_mandare(p: dict, model: str, img: Image.Image) -> Image.Image:
+    """L'immagine alla misura in cui la si manda. GPT Image 2.6 la riceve gia' alla misura che
+    si chiede indietro (stesso rapporto della sorgente, niente stiramenti); agli altri basta
+    il lato lungo a 1024."""
+    if p["tipo"] == "openai" and _gpt_image_26(model):
+        misura = _misura_libera(*img.size)
+        return img if img.size == misura else img.resize(misura, Image.Resampling.LANCZOS)
+    return _riduci(img)
+
+
 def _riduci(img: Image.Image, lato: int = 1024) -> Image.Image:
     k = lato / max(img.size)
     if k >= 1:
@@ -446,7 +458,41 @@ def rapporto(w: int, h: int, scelte: tuple[str, ...] = _RAPPORTI) -> str:
     return min(scelte, key=lambda s: abs(math.log(int(s.split(":")[0]) / int(s.split(":")[1])) - r))
 
 
+def _gpt_image_26(model: str) -> bool:
+    """True per GPT Image 2.6 e per le serie che verranno (``gpt-image-2.6-sunburst``, un 2.7...).
+
+    Sono i soli modelli a cui si mandano le opzioni nuove di GPT Image. Tutto il resto
+    (un servizio compatibile OpenAI, un id che non si conosce) riceve la richiesta
+    semplice di sempre: di quelli non si sa cosa accettano."""
+    m = re.search(r"gpt-image-(\d+)(?:\.(\d+))?(?:-|$)", (model or "").strip().lower())
+    return bool(m) and (int(m[1]), int(m[2] or 0)) >= (2, 6)
+
+
+# Misure libere di GPT Image 2.6: lati multipli di 16, rapporto fra 1:3 e 3:1,
+# lato fino a 3840, almeno 655.360 pixel. Sopra 2560x1440 OpenAI le chiama
+# sperimentali: ci si ferma li'.
+_PX_MIN, _PX_MAX, _LATO_MAX = 655_360, 2560 * 1440, 3840
+
+
+def _misura_libera(w: int, h: int) -> tuple[int, int]:
+    """La misura ammessa piu' vicina a ``w x h``: stesso rapporto, quanti pixel si puo'."""
+    r = min(3.0, max(1 / 3, w / max(h, 1)))
+    area = min(_PX_MAX, max(_PX_MIN, w * h))
+    alt = math.sqrt(area / r)
+    scelte = []
+    for kh in range(-2, 3):
+        H = (int(alt) // 16 + kh) * 16
+        for kw in range(-1, 2):
+            W = (round(H * r / 16) + kw) * 16
+            if (min(W, H) >= 16 and max(W, H) <= _LATO_MAX and max(W, H) <= 3 * min(W, H)
+                    and _PX_MIN <= W * H <= _PX_MAX):
+                scelte.append((abs(math.log(W / H / r)), abs(W * H - area), W, H))
+    return min(scelte)[2:]
+
+
 def _misura_openai(w: int, h: int, model: str) -> str:
+    if _gpt_image_26(model):
+        return "%dx%d" % _misura_libera(w, h)
     return {"1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536"}[rapporto(w, h, ("1:1", "3:2", "2:3"))]
 
 
@@ -666,7 +712,7 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     """Image-to-image: la stessa immagine cambiata secondo il prompt. Ritorna la misura di ``img``."""
     p, chiave, base, model = _ctx(pid, "edit")
     t = p["tipo"]
-    src = _riduci(img.convert("RGB"))
+    src = _da_mandare(p, model, img.convert("RGB"))
     if t == "openai":
         out = _openai_modifica(p, chiave, base, model, src, prompt, quality=qualita(p))
     elif t == "gemini":
@@ -700,7 +746,7 @@ def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: in
     """
     p, chiave, base, model = _ctx(pid, "inpaint")
     t = p["tipo"]
-    src = _riduci(img.convert("RGB"))
+    src = _da_mandare(p, model, img.convert("RGB"))
     m = mask.convert("L").resize(src.size, Image.Resampling.BILINEAR)
     istruzione = (f"Edit the first image: change ONLY the area that is white in the second image (a mask) so it "
                   f"shows: {prompt}. Keep everything else identical, same framing and size, seamless.")

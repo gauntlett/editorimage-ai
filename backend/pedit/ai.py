@@ -198,10 +198,13 @@ def fill(img: Image.Image, mask: Image.Image, prompt: str | None = None, backend
 
 
 def generate(prompt: str, width: int, height: int, negative: str | None = None,
-             seed: int | None = None, backend: str = "auto") -> tuple[Image.Image, str]:
+             seed: int | None = None, backend: str = "auto",
+             pieno: tuple[int, int] | None = None) -> tuple[Image.Image, str]:
+    """``width`` x ``height`` e' la misura per ComfyUI; ``pieno`` quella da chiedere a un servizio
+    in rete, che la porta da solo entro i suoi limiti (predefinito: la stessa)."""
     pid = _servizio("generate", backend)
     if pid:
-        return _in_rete(cloud.generate, pid, prompt, width, height, negative, seed), pid
+        return _in_rete(cloud.generate, pid, prompt, *(pieno or (width, height)), negative, seed), pid
     if not comfy.available():
         raise AIError(f"image generation needs ComfyUI running locally ({comfy.config()['url']}) "
                       "or an online AI service with a key (AI models settings)")
