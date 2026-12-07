@@ -654,12 +654,13 @@ class ServizioBody(BaseModel):
     models: dict | None = None
     url: str | None = None
     default: bool | None = None
+    quality: str | None = None
 
 
 @app.post("/api/ai/services")
 def ai_servizi_imposta(body: ServizioBody) -> dict:
     try:
-        return cloud.imposta(body.provider, body.key, body.models, body.url, body.default)
+        return cloud.imposta(body.provider, body.key, body.models, body.url, body.default, body.quality)
     except cloud.CloudError as exc:
         raise HTTPException(400, str(exc)) from exc
 

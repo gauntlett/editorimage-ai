@@ -48,8 +48,9 @@ COMPITI = ("generate", "edit", "inpaint", "describe", "upscale", "cutout", "sear
 PROVIDERS: list[dict] = [
     {"id": "openai", "nome": "OpenAI (GPT Image)", "tipo": "openai", "chiave": True, "env": "OPENAI_API_KEY",
      "base": "https://api.openai.com/v1",
-     "fa": {"generate": "gpt-image-1", "edit": "gpt-image-1", "inpaint": "gpt-image-1", "describe": "gpt-5-mini"},
-     "suggeriti": ["gpt-image-1", "gpt-image-1-mini", "dall-e-3", "gpt-5", "gpt-5-mini"],
+     "fa": {"generate": "gpt-image-2.6-sunburst", "edit": "gpt-image-2.6-sunburst",
+            "inpaint": "gpt-image-2.6-sunburst", "describe": "gpt-5-mini"},
+     "suggeriti": ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "dall-e-3", "gpt-5", "gpt-5-mini"],
      "nota": "Key from platform.openai.com. The same key as the assistant works."},
     {"id": "gemini", "nome": "Google Gemini (Nano Banana)", "tipo": "gemini", "chiave": True, "env": "GEMINI_API_KEY",
      "base": "https://generativelanguage.googleapis.com/v1beta",
@@ -94,6 +95,40 @@ PROVIDERS: list[dict] = [
      "nota": "Any service exposing /images/generations, /images/edits or /chat/completions"},
 ]
 
+# Modelli suggeriti PER COMPITO: un modello che descrive (gpt-5) non fa immagini,
+# e uno che fa immagini non descrive; dall-e-3 non modifica. Un servizio o un
+# compito che manca qui ripiega sull'elenco "suggeriti" del servizio.
+_OPENAI_IMG = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"]
+_GEMINI_IMG = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"]
+_OPENROUTER_IMG = ["google/gemini-2.5-flash-image", "openai/gpt-5-image"]
+PER_COMPITO: dict[str, dict[str, list[str]]] = {
+    "openai": {"generate": _OPENAI_IMG + ["dall-e-3"], "edit": _OPENAI_IMG, "inpaint": _OPENAI_IMG,
+               "describe": ["gpt-5", "gpt-5-mini"]},
+    "gemini": {"generate": _GEMINI_IMG, "edit": _GEMINI_IMG, "inpaint": _GEMINI_IMG,
+               "describe": ["gemini-2.5-flash", "gemini-2.5-pro"]},
+    "stability": {"generate": ["core", "ultra", "sd3.5-large", "sd3.5-large-turbo", "sd3.5-medium"],
+                  "edit": ["sd3.5-large", "sd3.5-large-turbo", "sd3.5-medium", "ultra"],
+                  "inpaint": ["inpaint"], "upscale": ["fast", "conservative"], "cutout": ["remove-background"]},
+    "openrouter": {"generate": _OPENROUTER_IMG, "edit": _OPENROUTER_IMG, "inpaint": _OPENROUTER_IMG,
+                   "describe": ["google/gemini-2.5-flash"]},
+    "replicate": {"generate": ["black-forest-labs/flux-schnell", "black-forest-labs/flux-1.1-pro"],
+                  "edit": ["black-forest-labs/flux-kontext-pro"], "inpaint": ["black-forest-labs/flux-fill-pro"]},
+}
+
+
+def suggeriti(p: dict, compito: str) -> list[str]:
+    return PER_COMPITO.get(p["id"], {}).get(compito) or list(p.get("suggeriti", []))
+
+
+# Due parole accanto al nome nell'elenco della UI: quando sceglierlo.
+NOTE_MODELLI: dict[str, str] = {
+    "gpt-image-2.6-sunburst": "best for edits (recommended)",
+    "gpt-image-2.6-flare": "faster, a bit less detail",
+    "dall-e-3": "generate only, old",
+    "gpt-5": "best image descriptions",
+    "gpt-5-mini": "cheaper, fine for most descriptions",
+}
+
 
 class CloudError(RuntimeError):
     pass
@@ -127,9 +162,21 @@ def carica() -> dict:
     except (OSError, ValueError):
         cfg = {}
     cfg.setdefault("default", "")
-    for k in ("chiavi", "modelli", "indirizzi"):
+    for k in ("chiavi", "modelli", "indirizzi", "qualita"):
         cfg.setdefault(k, {})
     return cfg
+
+
+# Qualita' delle immagini GPT Image (parametro "quality" di /images/generations
+# e /images/edits). GPT Image 2.6 accetta anche xhigh e max; un modello che
+# non le conosce le rifiuta e l'errore del servizio arriva cosi' com'e'.
+# Non impostata = non si manda, e decide OpenAI.
+QUALITA = ("auto", "low", "medium", "high", "xhigh", "max")
+
+
+def qualita(p: dict, cfg: dict | None = None) -> str:
+    cfg = cfg or carica()
+    return cfg["qualita"].get(p["id"], "")
 
 
 def salva(cfg: dict) -> None:
@@ -144,14 +191,26 @@ def salva(cfg: dict) -> None:
 
 
 def imposta(provider_id: str, chiave: str | None = None, modelli: dict | None = None,
-            indirizzo: str | None = None, default: bool | None = None) -> dict:
+            indirizzo: str | None = None, default: bool | None = None,
+            quality: str | None = None) -> dict:
     """Aggiorna la configurazione. ``chiave=""`` la cancella, ``None`` la lascia com'e'.
 
     ``default=True`` fa di questo servizio quello che ``backend="auto"`` usa per
     generare e riempire; ``False`` lo toglie (si torna all'IA locale).
+    ``quality`` (solo servizi tipo OpenAI): una di ``QUALITA``; ``""`` la toglie.
     """
     p = provider(provider_id)
     cfg = carica()
+    if quality is not None:
+        q = quality.strip().lower()
+        if q and p["tipo"] != "openai":
+            raise CloudError(f"{p['nome']} has no quality setting (only OpenAI-type services)")
+        if q and q not in QUALITA:
+            raise CloudError(f"quality must be one of {', '.join(QUALITA)} (or empty to unset)")
+        if q:
+            cfg["qualita"][provider_id] = q
+        else:
+            cfg["qualita"].pop(provider_id, None)
     if chiave is not None:
         if chiave.strip():
             cfg["chiavi"][provider_id] = chiave.strip()
@@ -226,6 +285,8 @@ def stato() -> dict:
         elenco.append({
             "id": p["id"], "nome": p["nome"], "vuole_chiave": p["chiave"], "nota": p.get("nota", ""),
             "fa": list(p["fa"]), "modelli": {c: modello(p, c, cfg) for c in p["fa"]},
+            "qualita": qualita(p, cfg), "suggeriti_per": {c: suggeriti(p, c) for c in p["fa"]},
+            "note_modelli": NOTE_MODELLI,
             "suggeriti": p.get("suggeriti", []), "indirizzo": _indirizzo(p, cfg),
             "indirizzo_modificabile": p["tipo"] == "openai",
             "chiave": _maschera(k), "chiave_da_altrove": bool(k) and p["id"] not in cfg["chiavi"],
@@ -423,15 +484,17 @@ def _openai_risultato(p: dict, j: dict) -> Image.Image:
     raise CloudError(f"{p['nome']} returned no image")
 
 
-def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed):
+def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, quality=""):
     body = {"model": model, "prompt": prompt + (f"\nAvoid: {negative}" if negative else ""), "n": 1,
             "size": _misura_openai(w, h, model)}
     if model.startswith("dall-e"):
         body["response_format"] = "b64_json"
+    elif quality:
+        body["quality"] = quality
     return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/generations", _auth(p, chiave), body))
 
 
-def _openai_modifica(p, chiave, base, model, img, prompt, mask=None):
+def _openai_modifica(p, chiave, base, model, img, prompt, mask=None, quality=""):
     w, h = img.size
     campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": 1, "size": _misura_openai(w, h, model),
                              "image": ("image.png", _png(img.convert("RGBA")), "image/png")}
@@ -442,6 +505,8 @@ def _openai_modifica(p, chiave, base, model, img, prompt, mask=None):
         campi["mask"] = ("mask.png", _png(m), "image/png")
     if model.startswith("dall-e"):
         campi["response_format"] = "b64_json"
+    elif quality:
+        campi["quality"] = quality
     corpo, ctype = _multipart(campi)
     stato, _, risposta = _http("POST", f"{base}/images/edits", {**_auth(p, chiave), "Content-Type": ctype}, corpo)
     if stato >= 400:
@@ -583,7 +648,7 @@ def generate(pid: str, prompt: str, width: int, height: int, negative: str | Non
     p, chiave, base, model = _ctx(pid, "generate")
     t = p["tipo"]
     if t == "openai":
-        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed)
+        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, qualita(p))
     if t == "gemini":
         testo = prompt + (f"\nAvoid: {negative}" if negative else "")
         return _gemini(p, chiave, base, model, [{"text": testo}], aspetto=rapporto(width, height))
@@ -611,7 +676,7 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     t = p["tipo"]
     src = _riduci(img.convert("RGB"))
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt)
+        out = _openai_modifica(p, chiave, base, model, src, prompt, quality=qualita(p))
     elif t == "gemini":
         out = _gemini(p, chiave, base, model, [{"text": prompt}, _parte_img(src)], aspetto=rapporto(*src.size))
     elif t == "stability":
@@ -648,7 +713,7 @@ def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: in
     istruzione = (f"Edit the first image: change ONLY the area that is white in the second image (a mask) so it "
                   f"shows: {prompt}. Keep everything else identical, same framing and size, seamless.")
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, mask=m)
+        out = _openai_modifica(p, chiave, base, model, src, prompt, mask=m, quality=qualita(p))
     elif t == "stability":
         out = _stability(p, chiave, base, "stable-image/edit/inpaint", {
             "prompt": prompt, "image": _file_png(src), "mask": _file_png(m, "mask.png"),

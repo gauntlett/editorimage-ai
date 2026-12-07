@@ -951,17 +951,21 @@ async def ai_status() -> dict:
 
 @_strumento()
 def ai_services(service: str | None = None, models: dict | None = None, url: str | None = None,
-                default: bool | None = None) -> dict:
+                default: bool | None = None, quality: str | None = None) -> dict:
     """Online AI services (OpenAI, Gemini, Stability, OpenRouter, Replicate, Anthropic, Ollama, custom,
     and Brave Search for the web tools): which are ready, for which tasks (generate, edit, inpaint,
     describe, upscale, cutout, search), with which
     models. With service: set its models {task: model}, url, or default=true (used by backend="auto").
+    quality (OpenAI-type only): auto, low, medium, high, xhigh, max ("" = unset, OpenAI decides);
+    xhigh/max only on GPT Image 2.6. Applies to generate, edit and inpaint; costs scale with it.
     API keys are pasted by the user in the editor (AI models) or set as env vars, never here."""
     if service:
-        return cloud.imposta(service, None, models, url, default)
+        return cloud.imposta(service, None, models, url, default, quality)
     st = cloud.stato()
     return {"default": st["default"] or None,
-            "services": [{k: x[k] for k in ("id", "pronto", "fa", "modelli")} | ({"why": x["motivo"]} if x["motivo"] else {})
+            "services": [{k: x[k] for k in ("id", "pronto", "fa", "modelli")}
+                         | ({"quality": x["qualita"]} if x["qualita"] else {})
+                         | ({"why": x["motivo"]} if x["motivo"] else {})
                          for x in st["providers"]]}
 
 

@@ -267,6 +267,30 @@ const COMPITI = { generate: 'Text to image', edit: 'Image to image', inpaint: 'F
 // compiti senza un modello da scegliere (la ricerca web e' un servizio, non un modello)
 const SENZA_MODELLO = ['search']
 
+const QUALITA = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max']
+const NOTE_QUALITA = { '': 'OpenAI decides', auto: 'OpenAI decides', low: 'cheapest, quick tests',
+  medium: 'standard (recommended)', high: 'hard fixes, e.g. big reflections',
+  xhigh: 'only if high fails (GPT Image 2.6)', max: 'slowest, most expensive (GPT Image 2.6)' }
+const ALTRO = '__other__'
+
+// Elenco a tendina con TUTTI i modelli suggeriti (un <datalist> filtra sul testo
+// gia' scritto e ne mostra uno solo), piu' "Other…" per scrivere un id a mano.
+function ModelPick({ value, options, notes, onChange }) {
+  const [custom, setCustom] = useState(false)
+  if (custom) {
+    return <input autoFocus value={value} placeholder="model id" onChange={e => onChange(e.target.value)}
+      onBlur={() => setCustom(false)} onKeyDown={e => e.key === 'Enter' && setCustom(false)} />
+  }
+  const opts = [...new Set([value, ...(options || [])].filter(Boolean))]
+  return (
+    <select value={value} onChange={e => (e.target.value === ALTRO ? setCustom(true) : onChange(e.target.value))}>
+      {!value && <option value="">(default)</option>}
+      {opts.map(m => <option key={m} value={m}>{notes?.[m] ? `${m} — ${notes[m]}` : m}</option>)}
+      <option value={ALTRO}>Other…</option>
+    </select>
+  )
+}
+
 // modelli in rete: chiave, modello per compito, servizio predefinito di Auto
 export function AIServices({ services, onSaved, onClose }) {
   const [pid, setPid] = useState(services?.default || 'openai')
@@ -274,14 +298,17 @@ export function AIServices({ services, onSaved, onClose }) {
   const [key, setKey] = useState('')
   const [models, setModels] = useState({})
   const [url, setUrl] = useState('')
+  const [quality, setQuality] = useState('')
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
-  useEffect(() => { setKey(''); setModels(p?.modelli || {}); setUrl(p?.indirizzo || ''); setErr(''); setOk('') }, [pid])
+  useEffect(() => {
+    setKey(''); setModels(p?.modelli || {}); setUrl(p?.indirizzo || ''); setQuality(p?.qualita || ''); setErr(''); setOk('')
+  }, [pid])
   const save = async (extra = {}) => {
     setErr(''); setOk('')
     try {
       const r = await api('/api/ai/services', { body: { provider: pid, key: key || null, models,
-        url: p?.indirizzo_modificabile ? url : null, ...extra } })
+        url: p?.indirizzo_modificabile ? url : null, quality: p?.indirizzo_modificabile ? quality : null, ...extra } })
       onSaved(r); setKey(''); setOk('Saved.')
     } catch (e) { setErr(e.message) }
   }
@@ -302,8 +329,13 @@ export function AIServices({ services, onSaved, onClose }) {
         <input value={url} placeholder="https://…/v1" onChange={e => setUrl(e.target.value)} /></label>}
       {p?.fa.filter(c => !SENZA_MODELLO.includes(c)).map(c => (
         <label key={c} className="numfield wide"><span>{COMPITI[c] || c}</span>
-          <input list={`m-${pid}`} value={models[c] ?? ''} onChange={e => setModels({ ...models, [c]: e.target.value })} /></label>))}
-      <datalist id={`m-${pid}`}>{p?.suggeriti?.map(m => <option key={m} value={m} />)}</datalist>
+          <ModelPick value={models[c] ?? ''} options={p?.suggeriti_per?.[c] ?? p?.suggeriti} notes={p?.note_modelli}
+            onChange={v => setModels({ ...models, [c]: v })} /></label>))}
+      {p?.indirizzo_modificabile && <label className="numfield wide"
+        title="GPT Image quality: higher costs more. xhigh and max only on GPT Image 2.6"><span>Image quality</span>
+        <select value={quality} onChange={e => setQuality(e.target.value)}>
+          {QUALITA.map(q => <option key={q} value={q}>{`${q || '(not set)'} — ${NOTE_QUALITA[q]}`}</option>)}
+        </select></label>}
       {p && !p.pronto && p.motivo && <p className="warn">{p.motivo}</p>}
       {err && <p className="warn">{err}</p>}
       {ok && <p className="hint">{ok}</p>}

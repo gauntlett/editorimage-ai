@@ -105,8 +105,30 @@ def test_openai_generate(finto):
     r = f.richieste[0]
     assert r["url"] == "https://api.openai.com/v1/images/generations"
     assert r["headers"]["Authorization"] == "Bearer sk-test"
-    assert f.json() == {"model": "gpt-image-1", "prompt": "a cat", "n": 1, "size": "1536x1024"}
+    assert f.json() == {"model": "gpt-image-2.6-sunburst", "prompt": "a cat", "n": 1, "size": "1536x1024"}
     assert img.size == (64, 48)
+
+
+def test_openai_quality_sent_when_set(finto):
+    cloud.imposta("openai", chiave="sk-test", quality="Medium")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    cloud.generate("openai", "a cat", 1024, 1024)
+    assert f.json()["quality"] == "medium"
+    cloud.imposta("openai", quality="")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    cloud.generate("openai", "a cat", 1024, 1024)
+    assert "quality" not in f.json()
+    with pytest.raises(cloud.CloudError):
+        cloud.imposta("openai", quality="ultra")
+    with pytest.raises(cloud.CloudError):
+        cloud.imposta("gemini", quality="high")
+
+
+def test_suggestions_are_per_task():
+    o = next(p for p in cloud.stato()["providers"] if p["id"] == "openai")
+    assert "gpt-5-mini" not in o["suggeriti_per"]["edit"]
+    assert "dall-e-3" not in o["suggeriti_per"]["inpaint"]
+    assert o["suggeriti_per"]["describe"] == ["gpt-5", "gpt-5-mini"]
 
 
 def test_openai_inpaint_sends_transparent_mask(finto):

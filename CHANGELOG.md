@@ -40,6 +40,11 @@ Le voci più recenti stanno in cima.
 - **Look personali**: `create_look` (dai filtri di un livello o da una lista), `delete_look`;
   compaiono in `list_looks`, nella scheda *Looks* e si applicano con `apply_look` in ogni documento.
 - `system_info`: versione, extra installati, ComfyUI, dove stanno memoria e impostazioni.
+- **Modelli per compito e qualita' delle immagini** nella finestra *AI models*: ogni compito ha un
+  elenco a tendina con i soli modelli che lo sanno fare (piu' "Other…" per scrivere un id a mano) e
+  due parole su quando sceglierli. Per i servizi tipo OpenAI c'e' la qualita' (`auto`, `low`,
+  `medium`, `high`, `xhigh`, `max`), anche da `ai_services(quality=...)`: vale per generare,
+  modificare e riempire. Il predefinito di OpenAI e' `gpt-image-2.6-sunburst`.
 
 ### Cambiato
 - L'assistente via API si fermava dopo 16 giri: un fotomontaggio ne vuole di piu' (ora 80).
