@@ -7,7 +7,7 @@ import Icon from './Icons.jsx'
 import Layers from './Layers.jsx'
 import Properties from './Properties.jsx'
 import Versions from './Versions.jsx'
-import { findLayer, titleCase } from './util.js'
+import { findLayer, flatLayers, titleCase } from './util.js'
 
 const TOOLS = [
   ['move', 'move', 'Move / select layer (V)', 'v'],
@@ -345,6 +345,7 @@ export default function App() {
         onSettings={() => setDialog('services')}
         onRun={(p, backend, _f, opz) => { setDialog(null); runAI('inpaint', { box: selBox, prompt: p, ellipse: selection.kind === 'ellipse', backend, ...opz }, 'Filling…') }} />}
       {dialog === 'edit' && <AIPrompt title={dialogData?.layer ? 'Edit layer with AI' : 'Edit with AI'} task="edit" services={services} strength
+        refs={flatLayers(project?.layers).filter(l => !['group', 'adjustment'].includes(l.type) && l.id !== dialogData?.layer)}
         placeholder="make it a snowy winter evening" onClose={() => setDialog(null)} onSettings={() => setDialog('services')}
         hint="Image-to-image. Low strength keeps the picture, high reinvents it. The result is a new layer above; the original stays."
         onRun={(p, backend, strength, opz) => { setDialog(null); runAI('edit_image', { prompt: p, backend, strength, ...opz, ...dialogData }, 'Editing…') }} />}

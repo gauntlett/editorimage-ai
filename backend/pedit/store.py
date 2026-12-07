@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import ai
+from . import cloud
 from . import pixelart as pxa
 from . import analyze
 from . import effects as fx
@@ -1418,6 +1419,27 @@ class Store:
             img = img.crop((x, y, x + w, y + h))
         return img
 
+    def _riferimenti(self, references: list | str | None, escluso: Layer | None = None) -> list[Image.Image]:
+        """I livelli di riferimento per ``edit_image``, ognuno come si vede sulla tela e ritagliato
+        al suo contenuto. Anche nascosti: un riferimento di solito non fa parte dell'immagine."""
+        if not references:
+            return []
+        if isinstance(references, str):
+            references = [references]
+        if len(references) > cloud.MAX_RIFERIMENTI:
+            raise EditError(f"at most {cloud.MAX_RIFERIMENTI} reference layers")
+        out = []
+        for r in references:
+            ly = self._layer(r, edit=False)
+            if escluso is not None and ly.id == escluso.id:
+                raise EditError(f"{ly.name or ly.id} is the layer being edited: it cannot also be a reference")
+            img = render.layer_image(self.project, ly.id, self.base_dir)
+            bb = img.getbbox()
+            if bb is None:
+                raise EditError(f"{ly.name or ly.id} shows nothing on the canvas: it cannot be a reference")
+            out.append(img.crop(bb))
+        return out
+
     def remove_background(self, layer: str, keep: str = "subject", model: str = "isnet-general-use",
                           backend: str = "local") -> dict:
         """Scontorno IA come maschera di livello (l'immagine resta intatta).
@@ -1549,13 +1571,15 @@ class Store:
     def edit_image(self, prompt: str, layer: str | None = None, box: list | None = None,
                    strength: float = 0.6, backend: str = "auto", seed: int | None = None,
                    name: str | None = None, model: str | None = None, quality: str | None = None,
-                   complexity: str | None = None) -> dict:
+                   complexity: str | None = None, references: list | None = None) -> dict:
         """Image-to-image: rifa un livello (o una zona dell'immagine) secondo il prompt.
 
         Il risultato e' un livello nuovo sopra, con la stessa posizione (e la
         stessa maschera) dell'originale, che resta intatto sotto: si confronta
         nascondendolo, si dosa con l'opacita'. ``model`` / ``quality`` / ``complexity``: solo per
-        questa chiamata a un servizio in rete.
+        questa chiamata a un servizio in rete. ``references``: altri livelli (id o nomi) mandati
+        come immagini di riferimento insieme a quella da modificare ("metti questo oggetto in
+        mano al soggetto", "lo stile di quest'altra").
         """
         if not prompt:
             raise EditError("prompt is empty")
@@ -1569,9 +1593,11 @@ class Store:
             x0, y0, x1, y1 = self._clip_box(self._check_box(box)) if box is not None else (
                 0, 0, self.project.width, self.project.height)
             src = render.render(self.project, self.base_dir).crop((x0, y0, x1, y1))
+        rif = self._riferimenti(references, ly)
         try:
             out, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
-                                  opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
+                                  opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
+                                                        references=rif))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():

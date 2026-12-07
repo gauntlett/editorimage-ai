@@ -1030,14 +1030,17 @@ async def generate_image(prompt: str, width: int | None = None, height: int | No
 async def edit_image(prompt: str, layer: str | None = None, box: list | None = None, strength: float = 0.6,
                      backend: str = "auto", seed: int | None = None, model: str | None = None,
                      quality: str | None = None, complexity: str | None = None,
-                     project: str | None = None) -> dict:
+                     references: list[str] | None = None, project: str | None = None) -> dict:
     """Image-to-image: redo an image layer (or a box of the picture, or all of it) following the prompt
     ("make it winter", "watercolor style"). strength 0..1: low keeps it, high reinvents it. The result
     is a NEW layer above, same place and mask; the original stays below.
+    references=[layer ids or names] (up to 15, online: GPT Image 2.6, Gemini, OpenRouter): other layers
+    sent as reference images next to the one being edited, e.g. a product to place in the scene or a
+    style to copy; say in the prompt what each is for. They may be hidden layers.
     model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.edit_image, prompt, layer, box, strength, backend, seed,
-                      model=model, quality=quality, complexity=complexity)
+                      model=model, quality=quality, complexity=complexity, references=references)
 
 
 @_strumento()

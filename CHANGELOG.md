@@ -54,6 +54,10 @@ Le voci più recenti stanno in cima.
   ragiona sulla scena prima di disegnarla. E' un'impostazione di *AI models* (anche
   `ai_services(complexity=...)`) e un'opzione per chiamata degli stessi quattro strumenti. Parte solo
   verso i modelli 2.6; chiesta per un altro modello e' un errore.
+- **Immagini di riferimento in `edit_image`**: `references=[livelli]` (fino a 15) manda altri
+  livelli insieme all'immagine da modificare: un oggetto da mettere nella scena, uno stile da
+  copiare. Vale anche per i livelli nascosti. Con GPT Image 2.6, Gemini e OpenRouter; gli altri servizi
+  lo dicono con un errore. Nell'editor: *Reference layers* nella finestra Edit.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI

@@ -168,6 +168,17 @@ def test_ai_tools_take_complexity(openai_finto):
     assert next(x for x in run(ms.ai_services)["services"] if x["id"] == "openai")["complexity"] == "medium"
 
 
+def test_edit_image_with_references(openai_finto):
+    run(ms.project_create, width=100, height=100)
+    run(ms.add_fill, color="#808080", name="Base")
+    run(ms.add_shape, kind="rect", x=10, y=10, w=30, h=20, fill="#ff0000", name="Ref")
+    v = run(ms.edit_image, prompt="use the red patch", backend="openai", references=["Ref"])
+    assert openai_finto[0].count(b'name="image[]"') == 2
+    assert "references" not in v and v["backend"] == "openai"
+    with pytest.raises(Exception, match="Nope"):
+        run(ms.edit_image, prompt="x", backend="openai", references=["Nope"])
+
+
 def test_ai_services_without_keys():
     st = run(ms.ai_services)
     ids = {s["id"] for s in st["services"]}

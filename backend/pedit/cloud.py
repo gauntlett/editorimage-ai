@@ -540,10 +540,11 @@ def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str
 # sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
 # un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
 # quello chiesto.
-OPZIONI = ("model", "quality", "complexity")
+OPZIONI = ("model", "quality", "complexity", "references")
+MAX_RIFERIMENTI = 15        # GPT Image: 16 immagini in tutto, la prima e' quella da modificare
 
 
-def _opzioni(p: dict, model: str, opzioni: dict | None) -> dict:
+def _opzioni(p: dict, model: str, opzioni: dict | None, compito: str = "generate") -> dict:
     """Le opzioni convalidate per ``p``/``model``, con le impostazioni dove la chiamata tace."""
     o = {k: v for k, v in (opzioni or {}).items() if v not in (None, "", [])}
     ignote = sorted(set(o) - set(OPZIONI))
@@ -562,7 +563,27 @@ def _opzioni(p: dict, model: str, opzioni: dict | None) -> dict:
         raise CloudError(f"complexity needs a GPT Image 2.6 model; {model or p['nome']} does not take it")
     if not c and openai and _gpt_image_26(model):
         c = complessita(p)          # dalle impostazioni, solo per chi la capisce
-    return {"quality": q or qualita(p), "complexity": c}
+    rif = list(o.get("references") or [])
+    if rif:
+        if compito != "edit":
+            raise CloudError("reference images only work with edit_image")
+        if len(rif) > MAX_RIFERIMENTI:
+            raise CloudError(f"at most {MAX_RIFERIMENTI} reference images ({MAX_RIFERIMENTI + 1} images in all)")
+        if not (p["tipo"] in ("gemini", "openrouter") or (openai and _gpt_image_26(model))):
+            raise CloudError(f"{p['nome']}{' with ' + model if openai and model else ''} does not take reference "
+                             "images: use GPT Image 2.6, Gemini or OpenRouter")
+    return {"quality": q or qualita(p), "complexity": c, "references": [_riduci(im, 2048) for im in rif]}
+
+
+def _su_bianco(img: Image.Image) -> Image.Image:
+    """RGB con il bianco dove l'immagine e' trasparente (convert("RGB") ci metterebbe il nero)."""
+    if img.mode != "RGBA":
+        return img.convert("RGB")
+    return Image.alpha_composite(Image.new("RGBA", img.size, (255, 255, 255, 255)), img).convert("RGB")
+
+
+# per chi riceve le immagini in fila senza sapere quale e' quale
+_NOTA_RIFERIMENTI = "\nEdit the first image. The other images are references: use them, do not return them."
 
 
 def _openai_campi(o: dict) -> dict:
@@ -594,8 +615,14 @@ def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, o):
 
 def _openai_modifica(p, chiave, base, model, img, prompt, o, mask=None):
     w, h = img.size
-    campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": 1, "size": _misura_openai(w, h, model),
-                             "image": ("image.png", _png(img.convert("RGBA")), "image/png")}
+    campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": 1, "size": _misura_openai(w, h, model)}
+    rif = o.get("references") or []
+    if rif:
+        # piu' immagini: il campo si ripete come image[]; la prima e' quella da modificare
+        campi["image[]"] = [("image.png", _png(img.convert("RGBA")), "image/png")] + [
+            (f"reference{i}.png", _png(r.convert("RGBA")), "image/png") for i, r in enumerate(rif, 1)]
+    else:
+        campi["image"] = ("image.png", _png(img.convert("RGBA")), "image/png")
     if mask is not None:
         # OpenAI: la zona da rifare e' quella TRASPARENTE della maschera
         m = Image.new("RGBA", img.size, (0, 0, 0, 255))
@@ -770,13 +797,16 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
          opzioni: dict | None = None) -> Image.Image:
     """Image-to-image: la stessa immagine cambiata secondo il prompt. Ritorna la misura di ``img``."""
     p, chiave, base, model = _ctx(pid, "edit", opzioni)
-    o = _opzioni(p, model, opzioni)
+    o = _opzioni(p, model, opzioni, "edit")
     t = p["tipo"]
+    rif = o["references"]
+    testo = prompt + (_NOTA_RIFERIMENTI if rif else "")
     src = _da_mandare(p, model, img.convert("RGB"))
     if t == "openai":
         out = _openai_modifica(p, chiave, base, model, src, prompt, o)
     elif t == "gemini":
-        out = _gemini(p, chiave, base, model, [{"text": prompt}, _parte_img(src)], aspetto=rapporto(*src.size))
+        out = _gemini(p, chiave, base, model, [{"text": testo}, _parte_img(src)] + [
+            _parte_img(_su_bianco(r)) for r in rif], aspetto=rapporto(*src.size))
     elif t == "stability":
         campi = {"prompt": prompt, "image": _file_png(src), "strength": f"{min(1.0, max(0.0, strength)):.2f}",
                  "seed": seed if seed is not None and seed >= 0 else None}
@@ -786,7 +816,7 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
             out = _stability(p, chiave, base, "stable-image/generate/sd3",
                              {**campi, "mode": "image-to-image", "model": model if model.startswith("sd3") else "sd3.5-large"})
     elif t == "openrouter":
-        out = _openrouter_img(p, chiave, base, model, prompt, [src])
+        out = _openrouter_img(p, chiave, base, model, testo, [src] + [_su_bianco(r) for r in rif])
     elif t == "replicate":
         entrate = {"prompt": prompt, _replicate_img_key(model): _data_uri(src), "output_format": "png"}
         if "kontext" not in model:
@@ -806,7 +836,7 @@ def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: in
     zona mascherata, quindi un ritocco fuori zona non passa.
     """
     p, chiave, base, model = _ctx(pid, "inpaint", opzioni)
-    o = _opzioni(p, model, opzioni)
+    o = _opzioni(p, model, opzioni, "inpaint")
     t = p["tipo"]
     src = _da_mandare(p, model, img.convert("RGB"))
     m = mask.convert("L").resize(src.size, Image.Resampling.BILINEAR)

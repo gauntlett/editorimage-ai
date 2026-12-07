@@ -180,10 +180,13 @@ function servizioDi(services, task, backend) {
 
 // Opzioni di UNA chiamata a un servizio in rete: vuote = quelle di AI models.
 // Tutti i servizi hanno un modello; qualita' solo quelli tipo OpenAI.
-function PerCall({ services, task, backend, value, onChange }) {
+const MAX_RIFERIMENTI = 15
+function PerCall({ services, task, backend, value, onChange, refs }) {
   const p = servizioDi(services, task, backend)
   if (!p) return null
   const set = (k, v) => onChange({ ...value, [k]: v })
+  const scelti = value.references || []
+  const conRiferimenti = task === 'edit' && refs?.length > 0 && (p.indirizzo_modificabile || ['gemini', 'openrouter'].includes(p.id))
   return (
     <>
       <label className="numfield wide" title="Model for this run only"><span>Model (this run)</span>
@@ -201,17 +204,27 @@ function PerCall({ services, task, backend, value, onChange }) {
           <option value="">{`AI models setting (${p.complessita || 'not set'})`}</option>
           {COMPLESSITA.map(c => <option key={c} value={c}>{`${c} — ${NOTE_COMPLESSITA[c]}`}</option>)}
         </select></label>}
+      {conRiferimenti && <div className="numfield wide"
+        title="Other layers sent as reference images with the one being edited (a product to place, a style to copy). Say in the prompt what each is for. GPT Image 2.6, Gemini or OpenRouter">
+        <span>Reference layers</span>
+        <div className="row wrap">
+          {refs.map(l => <label key={l.id} className="check">
+            <input type="checkbox" checked={scelti.includes(l.id)} disabled={!scelti.includes(l.id) && scelti.length >= MAX_RIFERIMENTI}
+              onChange={e => set('references', e.target.checked ? [...scelti, l.id] : scelti.filter(x => x !== l.id))} />
+            {l.name || l.id}</label>)}
+        </div></div>}
     </>
   )
 }
 
 // solo le opzioni scelte: le altre non partono e restano alle impostazioni
-const scelte = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false))
+const scelte = o => Object.fromEntries(Object.entries(o).filter(
+  ([, v]) => v !== '' && v != null && v !== false && !(Array.isArray(v) && !v.length)))
 
 const senzaServizi = (services, task) => !(services?.providers || []).some(p => p.pronto && p.fa.includes(task))
 
 // prompt + motore (+ forza per image-to-image): generare, riempire, modificare
-export function AIPrompt({ title, placeholder, hint, task, services, strength, onRun, onClose, onSettings }) {
+export function AIPrompt({ title, placeholder, hint, task, services, strength, refs, onRun, onClose, onSettings }) {
   const [text, setText] = useState('')
   const [backend, setBackend] = useState('auto')
   const [forza, setForza] = useState(0.6)
@@ -223,7 +236,7 @@ export function AIPrompt({ title, placeholder, hint, task, services, strength, o
       <textarea autoFocus rows={3} value={text} placeholder={placeholder} onChange={e => setText(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) via() }} />
       <Backend services={services} task={task} value={backend} onChange={cambiaBackend} />
-      <PerCall services={services} task={task} backend={backend} value={opz} onChange={setOpz} />
+      <PerCall services={services} task={task} backend={backend} value={opz} onChange={setOpz} refs={refs} />
       {strength && <label className="slider"><span>Strength</span>
         <input type="range" min={0.1} max={1} step={0.05} value={forza} onChange={e => setForza(+e.target.value)} />
         <span className="num">{forza.toFixed(2)}</span></label>}

@@ -444,6 +444,77 @@ def test_per_call_model_needs_no_model_in_settings(finto):
         cloud.generate("custom", "x", 512, 512, opzioni={"model": "flux", "steps": 4})
 
 
+def _campi(corpo: bytes, nome: str) -> list[bytes]:
+    """Tutti i contenuti di un campo ripetuto di una richiesta multipart, in ordine."""
+    return [x.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0] for x in corpo.split(b'name="' + nome.encode() + b'"')[1:]]
+
+
+def test_openai_edit_sends_reference_images_in_order(finto):
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    rif = [Image.new("RGBA", (40, 30), (255, 0, 0, 255)), Image.new("RGBA", (20, 50), (0, 0, 255, 128))]
+    cloud.edit("openai", Image.new("RGB", (1024, 1024), (0, 255, 0)), "put them on the table",
+               opzioni={"references": rif})
+    corpo = f.richieste[0]["body"]
+    assert b'name="image"\r\n' not in corpo and b'name="image";' not in corpo
+    viste = [Image.open(io.BytesIO(b)) for b in _campi(corpo, "image[]")]
+    assert [im.size for im in viste] == [(1024, 1024), (40, 30), (20, 50)]      # la prima e' la sorgente
+    assert viste[2].mode == "RGBA" and viste[2].getpixel((0, 0))[3] == 128       # la trasparenza resta
+    assert _campo(corpo, "prompt") == b"put them on the table"
+
+
+def test_references_on_gemini_and_openrouter(finto):
+    cloud.imposta("gemini", chiave="g")
+    cloud.imposta("openrouter", chiave="or")
+    f = finto((200, {"candidates": [{"content": {"parts": [{"inlineData": {"data": _b64()}}]}}]}),
+              (200, {"choices": [{"message": {"images": [{"image_url": {"url": "data:image/png;base64," + _b64()}}]}}]}))
+    rif = [Image.new("RGBA", (40, 30), (0, 0, 0, 0))]
+    cloud.edit("gemini", Image.new("RGB", (64, 48)), "use it", opzioni={"references": rif})
+    parti = f.json()["contents"][0]["parts"]
+    assert len(parti) == 3 and "first image" in parti[0]["text"]
+    # il trasparente arriva bianco, non nero
+    assert Image.open(io.BytesIO(base64.b64decode(parti[2]["inline_data"]["data"]))).getpixel((5, 5)) == (255, 255, 255)
+    cloud.edit("openrouter", Image.new("RGB", (64, 48)), "use it", opzioni={"references": rif})
+    assert len(f.json(1)["messages"][0]["content"]) == 3
+
+
+def test_references_are_refused_where_they_cannot_work(finto):
+    cloud.imposta("stability", chiave="st")
+    cloud.imposta("openai", chiave="sk-test")
+    cloud.imposta("custom", chiave="k", indirizzo="http://localhost:8080/v1", modelli={"edit": "flux-kontext"})
+    f = finto()
+    rif = [Image.new("RGBA", (8, 8), (1, 2, 3, 255))]
+    src = Image.new("RGB", (64, 48))
+    with pytest.raises(cloud.CloudError, match="Stability AI does not take reference images"):
+        cloud.edit("stability", src, "x", opzioni={"references": rif})
+    with pytest.raises(cloud.CloudError, match="flux-kontext does not take reference images"):
+        cloud.edit("custom", src, "x", opzioni={"references": rif})
+    with pytest.raises(cloud.CloudError, match="some-image-model does not take reference images: use GPT Image 2.6"):
+        cloud.edit("openai", src, "x", opzioni={"references": rif, "model": "some-image-model"})
+    with pytest.raises(cloud.CloudError, match="at most 15 reference images"):
+        cloud.edit("openai", src, "x", opzioni={"references": rif * 16})
+    with pytest.raises(cloud.CloudError, match="only work with edit_image"):
+        cloud.inpaint("openai", src, Image.new("L", (64, 48), 255), "x", opzioni={"references": rif})
+    assert f.richieste == []
+
+
+def test_store_edit_with_reference_layers(store, photo, finto):
+    a = store.add_image(path=photo, x=30, y=20)
+    b = store.add_shape(kind="rect", x=300, y=100, w=50, h=40, fill="#ff0000", name="Swatch")
+    store.set_layer(b["id"], visible=False)        # un riferimento nascosto vale lo stesso
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto((200, {"data": [{"b64_json": _b64()}]}))
+    v = store.edit_image("paint it like the swatch", layer=a["id"], backend="openai", references=["Swatch"])
+    viste = [Image.open(io.BytesIO(x)) for x in _campi(f.richieste[0]["body"], "image[]")]
+    assert len(viste) == 2 and abs(viste[1].width - 50) <= 2 and abs(viste[1].height - 40) <= 2 and viste[1].getpixel((10, 10))[:3] == (255, 0, 0)
+    assert v["backend"] == "openai" and "references" not in v
+    with pytest.raises(EditError, match="cannot also be a reference"):
+        store.edit_image("x", layer=a["id"], backend="openai", references=[a["id"]])
+    with pytest.raises(EditError, match="only work with an online AI service"):
+        store.edit_image("x", layer=a["id"], references=[b["id"]])
+    assert len(f.richieste) == 1
+
+
 def test_ai_status_lists_online_services():
     cloud.imposta("gemini", chiave="g")
     st = ai.status(check_comfy=False)
