@@ -1479,7 +1479,8 @@ class Store:
     def inpaint(self, box: list | None = None, prompt: str | None = None, ellipse: bool = False,
                 mask_path: str | None = None, feather: float = 6.0, backend: str = "auto",
                 seed: int | None = None, name: str | None = None, points: list | None = None,
-                size: float = 30, model: str | None = None, quality: str | None = None) -> dict:
+                size: float = 30, model: str | None = None, quality: str | None = None,
+                complexity: str | None = None) -> dict:
         """Rimuove o rigenera una zona. Il risultato e' una toppa su un livello nuovo in cima.
 
         La zona: ``box``, ``mask_path``, oppure ``points`` + ``size`` (una
@@ -1487,7 +1488,7 @@ class Store:
         classica (OpenCV o diffusione). Con prompt: riempimento generativo
         (ComfyUI o un servizio in rete). La toppa ha una maschera sfumata,
         quindi si sposta, si sfuma o si cancella come qualunque livello.
-        ``model`` / ``quality``: solo per questa chiamata a un servizio in rete.
+        ``model`` / ``quality`` / ``complexity``: solo per questa chiamata a un servizio in rete.
         """
         zona = self._maschera_zona(box, ellipse, mask_path, feather, points, size)
         bb = zona.getbbox()
@@ -1503,7 +1504,7 @@ class Store:
         hard = m_crop.point(lambda v: 255 if v > 8 else 0)
         try:
             filled, motore = ai.fill(comp, hard, prompt, backend=backend, seed=seed,
-                                     opzioni=self._opzioni(model=model, quality=quality))
+                                     opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
         except ai.AIError as exc:
             raise EditError(str(exc)) from exc
         # la toppa si tiene stretta sulla zona (piu' la sfumatura): il contesto serviva solo a chi riempie
@@ -1522,10 +1523,10 @@ class Store:
     def generate_image(self, prompt: str, width: int | None = None, height: int | None = None,
                        negative: str | None = None, seed: int | None = None, fit: str = "cover",
                        name: str | None = None, backend: str = "auto", model: str | None = None,
-                       quality: str | None = None) -> dict:
+                       quality: str | None = None, complexity: str | None = None) -> dict:
         """Genera un'immagine da testo (ComfyUI o un servizio in rete) e la mette su un livello nuovo.
 
-        ``model`` / ``quality``: solo per questa chiamata a un servizio in rete, al posto delle
+        ``model`` / ``quality`` / ``complexity``: solo per questa chiamata a un servizio in rete, al posto delle
         impostazioni di AI models.
         """
         if not prompt:
@@ -1537,7 +1538,7 @@ class Store:
         pieno = (gw, gh) if (width or height) else (W, H)
         try:
             img, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend, pieno=pieno,
-                                      opzioni=self._opzioni(model=model, quality=quality))
+                                      opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
@@ -1547,12 +1548,13 @@ class Store:
 
     def edit_image(self, prompt: str, layer: str | None = None, box: list | None = None,
                    strength: float = 0.6, backend: str = "auto", seed: int | None = None,
-                   name: str | None = None, model: str | None = None, quality: str | None = None) -> dict:
+                   name: str | None = None, model: str | None = None, quality: str | None = None,
+                   complexity: str | None = None) -> dict:
         """Image-to-image: rifa un livello (o una zona dell'immagine) secondo il prompt.
 
         Il risultato e' un livello nuovo sopra, con la stessa posizione (e la
         stessa maschera) dell'originale, che resta intatto sotto: si confronta
-        nascondendolo, si dosa con l'opacita'. ``model`` / ``quality``: solo per
+        nascondendolo, si dosa con l'opacita'. ``model`` / ``quality`` / ``complexity``: solo per
         questa chiamata a un servizio in rete.
         """
         if not prompt:
@@ -1569,7 +1571,7 @@ class Store:
             src = render.render(self.project, self.base_dir).crop((x0, y0, x1, y1))
         try:
             out, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
-                                  opzioni=self._opzioni(model=model, quality=quality))
+                                  opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
@@ -1618,7 +1620,8 @@ class Store:
 
     def expand_canvas(self, left: float = 0, top: float = 0, right: float = 0, bottom: float = 0,
                       prompt: str | None = None, backend: str = "auto", seed: int | None = None,
-                      feather: float = 24.0, model: str | None = None, quality: str | None = None) -> dict:
+                      feather: float = 24.0, model: str | None = None, quality: str | None = None,
+                      complexity: str | None = None) -> dict:
         """Allarga la tela e riempie i bordi nuovi (Generative Expand).
 
         Senza prompt e senza un servizio predefinito, i bordi si chiudono con la
@@ -1626,7 +1629,7 @@ class Store:
         riempimento e' un livello in cima mascherato sui bordi nuovi (come in
         Photoshop): nasce dal composito, regolazioni comprese, quindi sta sopra
         di loro e non le subisce due volte. I livelli originali restano intatti.
-        ``model`` / ``quality``: solo per questa chiamata a un servizio in rete.
+        ``model`` / ``quality`` / ``complexity``: solo per questa chiamata a un servizio in rete.
         """
         l, t, r, b = (int(round(float(v))) for v in (left, top, right, bottom))
         if min(l, t, r, b) < 0 or l + t + r + b == 0:
@@ -1644,7 +1647,7 @@ class Store:
             nuova.paste(0, (l, t, l + W0, t + H0))
             try:
                 filled, motore = ai.fill(comp, nuova, testo, backend=backend, seed=seed,
-                                         opzioni=self._opzioni(model=model, quality=quality))
+                                         opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
             except ai.AIError as exc:
                 # batch rimette il documento com'era
                 raise EditError(str(exc)) from exc

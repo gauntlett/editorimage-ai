@@ -154,6 +154,20 @@ def test_ai_tools_take_model_and_quality_per_call(openai_finto):
         run(ms.generate_image, prompt="x", backend="openai", quality="ultra")
 
 
+def test_ai_tools_take_complexity(openai_finto):
+    run(ms.project_create, width=100, height=100)
+    run(ms.add_fill, color="#808080")
+    run(ms.generate_image, prompt="a lake", backend="openai", complexity="low")
+    run(ms.edit_image, prompt="night", backend="openai", complexity="low")
+    run(ms.inpaint, box=[10, 10, 30, 30], prompt="a ball", backend="openai", complexity="low")
+    run(ms.expand_canvas, left=16, backend="openai", complexity="low")
+    assert openai_finto[0]["complexity"] == "low" and len(openai_finto) == 4
+    assert all(b'name="complexity"\r\n\r\nlow' in corpo for corpo in openai_finto[1:])
+    st = run(ms.ai_services, service="openai", complexity="medium")
+    assert next(p for p in st["providers"] if p["id"] == "openai")["complessita"] == "medium"
+    assert next(x for x in run(ms.ai_services)["services"] if x["id"] == "openai")["complexity"] == "medium"
+
+
 def test_ai_services_without_keys():
     st = run(ms.ai_services)
     ids = {s["id"] for s in st["services"]}

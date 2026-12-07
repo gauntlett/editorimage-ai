@@ -195,6 +195,12 @@ function PerCall({ services, task, backend, value, onChange }) {
           <option value="">{`AI models setting (${p.qualita || 'not set'})`}</option>
           {QUALITA.filter(Boolean).map(q => <option key={q} value={q}>{`${q} — ${NOTE_QUALITA[q]}`}</option>)}
         </select></label>}
+      {p.indirizzo_modificabile && <label className="numfield wide"
+        title="How much the model reasons about the scene, for this run only. GPT Image 2.6 only"><span>Complexity</span>
+        <select value={value.complexity || ''} onChange={e => set('complexity', e.target.value)}>
+          <option value="">{`AI models setting (${p.complessita || 'not set'})`}</option>
+          {COMPLESSITA.map(c => <option key={c} value={c}>{`${c} — ${NOTE_COMPLESSITA[c]}`}</option>)}
+        </select></label>}
     </>
   )
 }
@@ -310,6 +316,8 @@ const QUALITA = ['', 'auto', 'low', 'medium', 'high', 'xhigh', 'max']
 const NOTE_QUALITA = { '': 'OpenAI decides', auto: 'OpenAI decides', low: 'cheapest, quick tests',
   medium: 'standard (recommended)', high: 'hard fixes, e.g. big reflections',
   xhigh: 'only if high fails (GPT Image 2.6)', max: 'slowest, most expensive (GPT Image 2.6)' }
+const COMPLESSITA = ['low', 'medium', 'high']
+const NOTE_COMPLESSITA = { low: 'quick focused edits', medium: 'balanced', high: 'dense scenes and text (OpenAI default)' }
 const ALTRO = '__other__'
 
 // Elenco a tendina con TUTTI i modelli suggeriti (un <datalist> filtra sul testo
@@ -338,16 +346,18 @@ export function AIServices({ services, onSaved, onClose }) {
   const [models, setModels] = useState({})
   const [url, setUrl] = useState('')
   const [quality, setQuality] = useState('')
+  const [complexity, setComplexity] = useState('')
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   useEffect(() => {
-    setKey(''); setModels(p?.modelli || {}); setUrl(p?.indirizzo || ''); setQuality(p?.qualita || ''); setErr(''); setOk('')
+    setKey(''); setModels(p?.modelli || {}); setUrl(p?.indirizzo || ''); setQuality(p?.qualita || ''); setComplexity(p?.complessita || ''); setErr(''); setOk('')
   }, [pid])
   const save = async (extra = {}) => {
     setErr(''); setOk('')
     try {
       const r = await api('/api/ai/services', { body: { provider: pid, key: key || null, models,
-        url: p?.indirizzo_modificabile ? url : null, quality: p?.indirizzo_modificabile ? quality : null, ...extra } })
+        url: p?.indirizzo_modificabile ? url : null, quality: p?.indirizzo_modificabile ? quality : null,
+        complexity: p?.indirizzo_modificabile ? complexity : null, ...extra } })
       onSaved(r); setKey(''); setOk('Saved.')
     } catch (e) { setErr(e.message) }
   }
@@ -374,6 +384,12 @@ export function AIServices({ services, onSaved, onClose }) {
         title="GPT Image quality: higher costs more. xhigh and max only on GPT Image 2.6"><span>Image quality</span>
         <select value={quality} onChange={e => setQuality(e.target.value)}>
           {QUALITA.map(q => <option key={q} value={q}>{`${q || '(not set)'} — ${NOTE_QUALITA[q]}`}</option>)}
+        </select></label>}
+      {p?.indirizzo_modificabile && <label className="numfield wide"
+        title="How much the model reasons about the scene before drawing. Sent to GPT Image 2.6 only"><span>Complexity</span>
+        <select value={complexity} onChange={e => setComplexity(e.target.value)}>
+          <option value="">(not set) — OpenAI decides (high)</option>
+          {COMPLESSITA.map(c => <option key={c} value={c}>{`${c} — ${NOTE_COMPLESSITA[c]}`}</option>)}
         </select></label>}
       {p && !p.pronto && p.motivo && <p className="warn">{p.motivo}</p>}
       {err && <p className="warn">{err}</p>}

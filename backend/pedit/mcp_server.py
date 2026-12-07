@@ -784,13 +784,13 @@ def resize_canvas(width: int, height: int, anchor: str = "center", project: str 
 async def expand_canvas(left: float = 0, top: float = 0, right: float = 0, bottom: float = 0,
                         prompt: str | None = None, backend: str = "auto", seed: int | None = None,
                         model: str | None = None, quality: str | None = None,
-                        project: str | None = None) -> dict:
+                        complexity: str | None = None, project: str | None = None) -> dict:
     """Generative expand: add px on each side and fill the new borders (a new top layer masked to them).
     No prompt = classic fill (fine for sky, walls, plain backgrounds); with prompt or an AI service =
-    generative. model / quality: for this call only, as in generate_image."""
+    generative. model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.expand_canvas, left, top, right, bottom, prompt, backend, seed,
-                      model=model, quality=quality)
+                      model=model, quality=quality, complexity=complexity)
 
 
 @_strumento()
@@ -953,20 +953,23 @@ async def ai_status() -> dict:
 
 @_strumento()
 def ai_services(service: str | None = None, models: dict | None = None, url: str | None = None,
-                default: bool | None = None, quality: str | None = None) -> dict:
+                default: bool | None = None, quality: str | None = None,
+                complexity: str | None = None) -> dict:
     """Online AI services (OpenAI, Gemini, Stability, OpenRouter, Replicate, Anthropic, Ollama, custom,
     and Brave Search for the web tools): which are ready, for which tasks (generate, edit, inpaint,
     describe, upscale, cutout, search), with which
     models. With service: set its models {task: model}, url, or default=true (used by backend="auto").
     quality (OpenAI-type only): auto, low, medium, high, xhigh, max ("" = unset, OpenAI decides);
     xhigh/max only on GPT Image 2.6. Applies to generate, edit and inpaint; costs scale with it.
+    complexity (OpenAI-type only, sent to GPT Image 2.6): low, medium, high ("" = unset, OpenAI uses high).
     API keys are pasted by the user in the editor (AI models) or set as env vars, never here."""
     if service:
-        return cloud.imposta(service, None, models, url, default, quality)
+        return cloud.imposta(service, None, models, url, default, quality, complexity)
     st = cloud.stato()
     return {"default": st["default"] or None,
             "services": [{k: x[k] for k in ("id", "pronto", "fa", "modelli")}
                          | ({"quality": x["qualita"]} if x["qualita"] else {})
+                         | ({"complexity": x["complessita"]} if x["complessita"] else {})
                          | ({"why": x["motivo"]} if x["motivo"] else {})
                          for x in st["providers"]]}
 
@@ -992,45 +995,49 @@ async def subject_box(layer: str, project: str | None = None) -> dict:
 async def inpaint(box: list | None = None, prompt: str | None = None, ellipse: bool = False,
                   mask_path: str | None = None, feather: float = 6, backend: str = "auto",
                   seed: int | None = None, points: list | None = None, size: float = 30,
-                  model: str | None = None, quality: str | None = None, project: str | None = None) -> dict:
+                  model: str | None = None, quality: str | None = None, complexity: str | None = None,
+                  project: str | None = None) -> dict:
     """Remove an object / fill an area: box=[x,y,w,h] document px, mask_path, or points=[[x,y],...] +
     size (a brush stroke: spot healing). No prompt = remove (classic fill). With prompt = generative
     fill (ComfyUI or an online service: backend=openai, gemini, stability, ...). The result is a patch
     on a NEW layer with a soft mask: move, fade or delete it like any layer.
-    model / quality: for this call only, as in generate_image."""
+    model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.inpaint, box, prompt, ellipse, mask_path, feather, backend, seed, None, points, size,
-                      model=model, quality=quality)
+                      model=model, quality=quality, complexity=complexity)
 
 
 @_strumento()
 async def generate_image(prompt: str, width: int | None = None, height: int | None = None,
                          negative: str | None = None, seed: int | None = None, fit: str = "cover",
                          backend: str = "auto", model: str | None = None, quality: str | None = None,
-                         project: str | None = None) -> dict:
+                         complexity: str | None = None, project: str | None = None) -> dict:
     """Text-to-image with the local ComfyUI or an online service (backend=openai, gemini, stability,
     openrouter, replicate), placed on a new layer (fit cover/contain). An online service is asked for
     the document size (GPT Image 2.6: up to 2560x1440 px in total).
-    model / quality: for THIS call only, with an online service; omitted = the AI models settings
-    (see ai_services). quality (OpenAI-type): auto, low, medium, high, and xhigh, max on
-    GPT Image 2.6. The user pays per image: cost grows with quality and size, so use low for
-    drafts and go higher only when asked or when the result needs it."""
+    model / quality / complexity: for THIS call only, with an online service; omitted = the AI models
+    settings (see ai_services). quality (OpenAI-type): auto, low, medium, high, and xhigh, max on
+    GPT Image 2.6. complexity (GPT Image 2.6 only): low for quick focused edits, medium, high for
+    dense scenes and text (OpenAI's default). The user pays per image: cost grows with quality,
+    complexity and size, so use low for drafts and go higher only when asked or when the result
+    needs it."""
     s = _store(project)
     return await _off(s.generate_image, prompt, width, height, negative, seed, fit, None, backend,
-                      model=model, quality=quality)
+                      model=model, quality=quality, complexity=complexity)
 
 
 @_strumento()
 async def edit_image(prompt: str, layer: str | None = None, box: list | None = None, strength: float = 0.6,
                      backend: str = "auto", seed: int | None = None, model: str | None = None,
-                     quality: str | None = None, project: str | None = None) -> dict:
+                     quality: str | None = None, complexity: str | None = None,
+                     project: str | None = None) -> dict:
     """Image-to-image: redo an image layer (or a box of the picture, or all of it) following the prompt
     ("make it winter", "watercolor style"). strength 0..1: low keeps it, high reinvents it. The result
     is a NEW layer above, same place and mask; the original stays below.
-    model / quality: for this call only, as in generate_image."""
+    model / quality / complexity: for this call only, as in generate_image."""
     s = _store(project)
     return await _off(s.edit_image, prompt, layer, box, strength, backend, seed,
-                      model=model, quality=quality)
+                      model=model, quality=quality, complexity=complexity)
 
 
 @_strumento()

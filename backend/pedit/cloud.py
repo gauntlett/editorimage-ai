@@ -163,7 +163,7 @@ def carica() -> dict:
     except (OSError, ValueError):
         cfg = {}
     cfg.setdefault("default", "")
-    for k in ("chiavi", "modelli", "indirizzi", "qualita"):
+    for k in ("chiavi", "modelli", "indirizzi", "qualita", "complessita"):
         cfg.setdefault(k, {})
     return cfg
 
@@ -180,6 +180,17 @@ def qualita(p: dict, cfg: dict | None = None) -> str:
     return cfg["qualita"].get(p["id"], "")
 
 
+# Complessita' (parametro "complexity", GPT Image 2.6): quanto il modello ragiona
+# sulla scena prima di disegnarla. Non impostata = non si manda, e OpenAI usa high.
+# Ai modelli che non la conoscono non si manda mai.
+COMPLESSITA = ("low", "medium", "high")
+
+
+def complessita(p: dict, cfg: dict | None = None) -> str:
+    cfg = cfg or carica()
+    return cfg["complessita"].get(p["id"], "")
+
+
 def salva(cfg: dict) -> None:
     f = _file()
     tmp = f.with_name(f"~{f.name}")
@@ -193,12 +204,13 @@ def salva(cfg: dict) -> None:
 
 def imposta(provider_id: str, chiave: str | None = None, modelli: dict | None = None,
             indirizzo: str | None = None, default: bool | None = None,
-            quality: str | None = None) -> dict:
+            quality: str | None = None, complexity: str | None = None) -> dict:
     """Aggiorna la configurazione. ``chiave=""`` la cancella, ``None`` la lascia com'e'.
 
     ``default=True`` fa di questo servizio quello che ``backend="auto"`` usa per
     generare e riempire; ``False`` lo toglie (si torna all'IA locale).
     ``quality`` (solo servizi tipo OpenAI): una di ``QUALITA``; ``""`` la toglie.
+    ``complexity`` (idem): una di ``COMPLESSITA``; ``""`` la toglie.
     """
     p = provider(provider_id)
     cfg = carica()
@@ -212,6 +224,16 @@ def imposta(provider_id: str, chiave: str | None = None, modelli: dict | None = 
             cfg["qualita"][provider_id] = q
         else:
             cfg["qualita"].pop(provider_id, None)
+    if complexity is not None:
+        c = complexity.strip().lower()
+        if c and p["tipo"] != "openai":
+            raise CloudError(f"{p['nome']} has no complexity setting (only OpenAI-type services)")
+        if c and c not in COMPLESSITA:
+            raise CloudError(f"complexity must be one of {', '.join(COMPLESSITA)} (or empty to unset)")
+        if c:
+            cfg["complessita"][provider_id] = c
+        else:
+            cfg["complessita"].pop(provider_id, None)
     if chiave is not None:
         if chiave.strip():
             cfg["chiavi"][provider_id] = chiave.strip()
@@ -286,7 +308,7 @@ def stato() -> dict:
         elenco.append({
             "id": p["id"], "nome": p["nome"], "vuole_chiave": p["chiave"], "nota": p.get("nota", ""),
             "fa": list(p["fa"]), "modelli": {c: modello(p, c, cfg) for c in p["fa"]},
-            "qualita": qualita(p, cfg), "suggeriti_per": {c: suggeriti(p, c) for c in p["fa"]},
+            "qualita": qualita(p, cfg), "complessita": complessita(p, cfg), "suggeriti_per": {c: suggeriti(p, c) for c in p["fa"]},
             "note_modelli": NOTE_MODELLI,
             "suggeriti": p.get("suggeriti", []), "indirizzo": _indirizzo(p, cfg),
             "indirizzo_modificabile": p["tipo"] == "openai",
@@ -518,7 +540,7 @@ def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str
 # sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
 # un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
 # quello chiesto.
-OPZIONI = ("model", "quality")
+OPZIONI = ("model", "quality", "complexity")
 
 
 def _opzioni(p: dict, model: str, opzioni: dict | None) -> dict:
@@ -533,7 +555,19 @@ def _opzioni(p: dict, model: str, opzioni: dict | None) -> dict:
         raise CloudError(f"{p['nome']} has no quality option (only OpenAI-type services)")
     if q and q not in QUALITA:
         raise CloudError(f"quality must be one of {', '.join(QUALITA)}")
-    return {"quality": q or qualita(p)}
+    c = str(o.get("complexity") or "").strip().lower()
+    if c and c not in COMPLESSITA:
+        raise CloudError(f"complexity must be one of {', '.join(COMPLESSITA)}")
+    if c and not (openai and _gpt_image_26(model)):
+        raise CloudError(f"complexity needs a GPT Image 2.6 model; {model or p['nome']} does not take it")
+    if not c and openai and _gpt_image_26(model):
+        c = complessita(p)          # dalle impostazioni, solo per chi la capisce
+    return {"quality": q or qualita(p), "complexity": c}
+
+
+def _openai_campi(o: dict) -> dict:
+    """I campi facoltativi di una richiesta a GPT Image: solo quelli che hanno un valore."""
+    return {k: o[k] for k in ("quality", "complexity") if o.get(k)}
 
 
 def _auth(p: dict, chiave: str) -> dict:
@@ -552,15 +586,13 @@ def _openai_risultato(p: dict, j: dict) -> Image.Image:
     raise CloudError(f"{p['nome']} returned no image")
 
 
-def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, quality=""):
+def _openai_genera(p, chiave, base, model, prompt, w, h, negative, seed, o):
     body = {"model": model, "prompt": prompt + (f"\nAvoid: {negative}" if negative else ""), "n": 1,
-            "size": _misura_openai(w, h, model)}
-    if quality:
-        body["quality"] = quality
+            "size": _misura_openai(w, h, model), **_openai_campi(o)}
     return _openai_risultato(p, _json(p["nome"], "POST", f"{base}/images/generations", _auth(p, chiave), body))
 
 
-def _openai_modifica(p, chiave, base, model, img, prompt, mask=None, quality=""):
+def _openai_modifica(p, chiave, base, model, img, prompt, o, mask=None):
     w, h = img.size
     campi: dict[str, Any] = {"model": model, "prompt": prompt, "n": 1, "size": _misura_openai(w, h, model),
                              "image": ("image.png", _png(img.convert("RGBA")), "image/png")}
@@ -569,8 +601,7 @@ def _openai_modifica(p, chiave, base, model, img, prompt, mask=None, quality="")
         m = Image.new("RGBA", img.size, (0, 0, 0, 255))
         m.putalpha(Image.eval(mask.convert("L").resize(img.size), lambda v: 255 - v))
         campi["mask"] = ("mask.png", _png(m), "image/png")
-    if quality:
-        campi["quality"] = quality
+    campi.update(_openai_campi(o))
     corpo, ctype = _multipart(campi)
     stato, _, risposta = _http("POST", f"{base}/images/edits", {**_auth(p, chiave), "Content-Type": ctype}, corpo)
     if stato >= 400:
@@ -713,7 +744,7 @@ def generate(pid: str, prompt: str, width: int, height: int, negative: str | Non
     o = _opzioni(p, model, opzioni)
     t = p["tipo"]
     if t == "openai":
-        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, o["quality"])
+        return _openai_genera(p, chiave, base, model, prompt, width, height, negative, seed, o)
     if t == "gemini":
         testo = prompt + (f"\nAvoid: {negative}" if negative else "")
         return _gemini(p, chiave, base, model, [{"text": testo}], aspetto=rapporto(width, height))
@@ -743,7 +774,7 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
     t = p["tipo"]
     src = _da_mandare(p, model, img.convert("RGB"))
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, quality=o["quality"])
+        out = _openai_modifica(p, chiave, base, model, src, prompt, o)
     elif t == "gemini":
         out = _gemini(p, chiave, base, model, [{"text": prompt}, _parte_img(src)], aspetto=rapporto(*src.size))
     elif t == "stability":
@@ -782,7 +813,7 @@ def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: in
     istruzione = (f"Edit the first image: change ONLY the area that is white in the second image (a mask) so it "
                   f"shows: {prompt}. Keep everything else identical, same framing and size, seamless.")
     if t == "openai":
-        out = _openai_modifica(p, chiave, base, model, src, prompt, mask=m, quality=o["quality"])
+        out = _openai_modifica(p, chiave, base, model, src, prompt, o, mask=m)
     elif t == "stability":
         out = _stability(p, chiave, base, "stable-image/edit/inpaint", {
             "prompt": prompt, "image": _file_png(src), "mask": _file_png(m, "mask.png"),

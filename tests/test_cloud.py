@@ -193,6 +193,33 @@ def test_openai_quality_sent_when_set(finto):
         cloud.imposta("gemini", quality="high")
 
 
+def test_openai_complexity_only_for_gpt_image_2_6(finto):
+    ok = (200, {"data": [{"b64_json": _b64()}]})
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto(ok, ok, ok, ok)
+    cloud.generate("openai", "a cat", 1024, 1024)
+    assert "complexity" not in f.json()                      # non impostata: decide OpenAI (high)
+    cloud.imposta("openai", complexity="Low")
+    assert next(p for p in cloud.stato()["providers"] if p["id"] == "openai")["complessita"] == "low"
+    cloud.generate("openai", "a cat", 1024, 1024)
+    assert f.json(1)["complexity"] == "low"
+    cloud.edit("openai", Image.new("RGB", (64, 48)), "night", opzioni={"complexity": "medium"})
+    assert _campo(f.richieste[2]["body"], "complexity") == b"medium"
+    # un altro modello: dalle impostazioni non parte, chiesta per quella chiamata e' un errore
+    cloud.generate("openai", "a cat", 1024, 1024, opzioni={"model": "some-image-model"})
+    assert "complexity" not in f.json(3)
+    with pytest.raises(cloud.CloudError, match="complexity needs a GPT Image 2.6 model"):
+        cloud.generate("openai", "a cat", 1024, 1024, opzioni={"model": "some-image-model", "complexity": "low"})
+    with pytest.raises(cloud.CloudError, match="complexity must be one of"):
+        cloud.generate("openai", "a cat", 1024, 1024, opzioni={"complexity": "extreme"})
+    with pytest.raises(cloud.CloudError):
+        cloud.imposta("openai", complexity="extreme")
+    with pytest.raises(cloud.CloudError, match="no complexity setting"):
+        cloud.imposta("gemini", complexity="low")
+    cloud.imposta("openai", complexity="")
+    assert cloud.complessita(cloud.provider("openai")) == ""
+
+
 def test_suggestions_are_per_task():
     o = next(p for p in cloud.stato()["providers"] if p["id"] == "openai")
     assert "gpt-5-mini" not in o["suggeriti_per"]["edit"]

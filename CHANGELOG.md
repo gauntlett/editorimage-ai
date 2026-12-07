@@ -50,6 +50,10 @@ Le voci più recenti stanno in cima.
   impostazioni di *AI models*. Nell'editor le finestre Generate, Edit, Generative fill ed Expand
   mostrano le due scelte quando il motore e' un servizio in rete. Un'opzione chiesta a chi non la
   capisce (IA locale, servizio senza qualita') e' un errore chiaro, non viene ignorata.
+- **Complessita' per GPT Image 2.6** (`complexity`: `low`, `medium`, `high`): quanto il modello
+  ragiona sulla scena prima di disegnarla. E' un'impostazione di *AI models* (anche
+  `ai_services(complexity=...)`) e un'opzione per chiamata degli stessi quattro strumenti. Parte solo
+  verso i modelli 2.6; chiesta per un altro modello e' un errore.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI
