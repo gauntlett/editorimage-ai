@@ -540,7 +540,8 @@ def _ctx(pid: str, compito: str, opzioni: dict | None = None) -> tuple[dict, str
 # sulle impostazioni. Un'opzione chiesta a un servizio che non la sa onorare e'
 # un errore detto in chiaro: ignorarla farebbe pagare un risultato diverso da
 # quello chiesto.
-OPZIONI = ("model", "quality", "complexity", "references")
+OPZIONI = ("model", "quality", "complexity", "references", "background")
+SFONDI = ("auto", "transparent", "opaque")
 MAX_RIFERIMENTI = 15        # GPT Image: 16 immagini in tutto, la prima e' quella da modificare
 
 
@@ -572,7 +573,18 @@ def _opzioni(p: dict, model: str, opzioni: dict | None, compito: str = "generate
         if not (p["tipo"] in ("gemini", "openrouter") or (openai and _gpt_image_26(model))):
             raise CloudError(f"{p['nome']}{' with ' + model if openai and model else ''} does not take reference "
                              "images: use GPT Image 2.6, Gemini or OpenRouter")
-    return {"quality": q or qualita(p), "complexity": c, "references": [_riduci(im, 2048) for im in rif]}
+    sfondo = str(o.get("background") or "").strip().lower()
+    if sfondo and sfondo not in SFONDI:
+        raise CloudError(f"background must be one of {', '.join(SFONDI)}")
+    if sfondo == "auto":
+        sfondo = ""                 # e' il predefinito di OpenAI: non si manda
+    if sfondo and compito not in ("generate", "edit"):
+        raise CloudError("background only works with generate_image and edit_image")
+    if sfondo and not (openai and _gpt_image_26(model)):
+        raise CloudError(f"a {sfondo} background needs a GPT Image 2.6 model; "
+                         f"{model if openai and model else p['nome']} does not take it")
+    return {"quality": q or qualita(p), "complexity": c, "references": [_riduci(im, 2048) for im in rif],
+            "background": sfondo}
 
 
 def _su_bianco(img: Image.Image) -> Image.Image:
@@ -588,7 +600,10 @@ _NOTA_RIFERIMENTI = "\nEdit the first image. The other images are references: us
 
 def _openai_campi(o: dict) -> dict:
     """I campi facoltativi di una richiesta a GPT Image: solo quelli che hanno un valore."""
-    return {k: o[k] for k in ("quality", "complexity") if o.get(k)}
+    campi = {k: o[k] for k in ("quality", "complexity", "background") if o.get(k)}
+    if o.get("background") == "transparent":
+        campi["output_format"] = "png"      # la trasparenza vuole png (o webp)
+    return campi
 
 
 def _auth(p: dict, chiave: str) -> dict:
@@ -824,7 +839,8 @@ def edit(pid: str, img: Image.Image, prompt: str, strength: float = 0.6, seed: i
         out = _replicate(p, chiave, base, model, entrate)
     else:
         raise CloudError(f"{p['nome']} does not edit images")
-    return out.convert("RGB").resize(img.size, Image.Resampling.LANCZOS)
+    # con lo sfondo trasparente chiesto, l'alpha del risultato e' il risultato
+    return out.convert("RGBA" if o["background"] == "transparent" else "RGB").resize(img.size, Image.Resampling.LANCZOS)
 
 
 def inpaint(pid: str, img: Image.Image, mask: Image.Image, prompt: str, seed: int | None = None,

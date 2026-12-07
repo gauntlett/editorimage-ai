@@ -204,6 +204,10 @@ function PerCall({ services, task, backend, value, onChange, refs }) {
           <option value="">{`AI models setting (${p.complessita || 'not set'})`}</option>
           {COMPLESSITA.map(c => <option key={c} value={c}>{`${c} — ${NOTE_COMPLESSITA[c]}`}</option>)}
         </select></label>}
+      {p.indirizzo_modificabile && ['generate', 'edit'].includes(task) && <label className="check"
+        title="The result comes back without a background, as a cut-out layer. GPT Image 2.6 only">
+        <input type="checkbox" checked={value.background === 'transparent'}
+          onChange={e => set('background', e.target.checked ? 'transparent' : '')} /> Transparent background</label>}
       {conRiferimenti && <div className="numfield wide"
         title="Other layers sent as reference images with the one being edited (a product to place, a style to copy). Say in the prompt what each is for. GPT Image 2.6, Gemini or OpenRouter">
         <span>Reference layers</span>

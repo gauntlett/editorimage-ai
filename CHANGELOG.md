@@ -58,6 +58,10 @@ Le voci più recenti stanno in cima.
   livelli insieme all'immagine da modificare: un oggetto da mettere nella scena, uno stile da
   copiare. Vale anche per i livelli nascosti. Con GPT Image 2.6, Gemini e OpenRouter; gli altri servizi
   lo dicono con un errore. Nell'editor: *Reference layers* nella finestra Edit.
+- **Sfondo trasparente** con GPT Image 2.6: `generate_image(background="transparent")` crea un
+  livello gia' scontornato (loghi, adesivi, oggetti da posare sopra altri livelli) e
+  `edit_image(background="transparent")` restituisce il risultato senza fondo. Nell'editor: la casella
+  *Transparent background* nelle finestre Generate ed Edit.
 
 ### Cambiato
 - **Risoluzione piena con GPT Image 2.6**: modifica, riempimento ed espansione mandavano a OpenAI

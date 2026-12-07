@@ -515,6 +515,54 @@ def test_store_edit_with_reference_layers(store, photo, finto):
     assert len(f.richieste) == 1
 
 
+def _b64_rgba():
+    """Un cerchio rosso su trasparente, come lo ridarebbe un modello con lo sfondo trasparente."""
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([16, 16, 48, 48], fill=(255, 0, 0, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_transparent_background_is_asked_and_kept(store, photo, finto):
+    a = store.add_image(path=photo)
+    cloud.imposta("openai", chiave="sk-test")
+    f = finto(*[(200, {"data": [{"b64_json": _b64_rgba()}]})] * 4)
+    v = store.generate_image("a red ball", backend="openai", background="transparent")
+    assert f.json()["background"] == "transparent" and f.json()["output_format"] == "png"
+    asset = store._asset_img(store.project.layer(v["id"]).asset)
+    assert asset.mode == "RGBA" and asset.getpixel((2, 2))[3] == 0 and asset.getpixel((32, 32))[3] == 255
+    v = store.edit_image("cut it out", layer=a["id"], backend="openai", background="transparent")
+    corpo = f.richieste[1]["body"]
+    assert _campo(corpo, "background") == b"transparent" and _campo(corpo, "output_format") == b"png"
+    asset = store._asset_img(store.project.layer(v["id"]).asset)
+    assert asset.size == (240, 120) and asset.getpixel((2, 2))[3] == 0 and asset.getpixel((120, 60))[3] == 255
+    # auto e' il predefinito di OpenAI: non parte niente; senza chiederlo il risultato resta opaco
+    store.generate_image("a red ball", backend="openai", background="auto")
+    assert "background" not in f.json(2) and "output_format" not in f.json(2)
+    v = store.edit_image("night", box=[0, 0, 100, 100], backend="openai")
+    assert b'name="background"' not in f.richieste[3]["body"]
+    assert store._asset_img(store.project.layer(v["id"]).asset).getpixel((2, 2))[3] == 255
+
+
+def test_transparent_background_is_refused_where_it_cannot_work(store, finto):
+    store.add_fill(color="#808080")
+    cloud.imposta("openai", chiave="sk-test")
+    cloud.imposta("gemini", chiave="g")
+    f = finto()
+    with pytest.raises(EditError, match="transparent background needs a GPT Image 2.6 model; Google Gemini"):
+        store.generate_image("x", backend="gemini", background="transparent")
+    with pytest.raises(EditError, match="some-image-model does not take it"):
+        store.generate_image("x", backend="openai", model="some-image-model", background="transparent")
+    with pytest.raises(EditError, match="background must be one of"):
+        store.generate_image("x", backend="openai", background="clear")
+    with pytest.raises(cloud.CloudError, match="only works with generate_image and edit_image"):
+        cloud.inpaint("openai", Image.new("RGB", (64, 48)), Image.new("L", (64, 48), 255), "x",
+                      opzioni={"background": "transparent"})
+    assert f.richieste == []
+
+
 def test_ai_status_lists_online_services():
     cloud.imposta("gemini", chiave="g")
     st = ai.status(check_comfy=False)

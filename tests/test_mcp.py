@@ -179,6 +179,15 @@ def test_edit_image_with_references(openai_finto):
         run(ms.edit_image, prompt="x", backend="openai", references=["Nope"])
 
 
+def test_generate_and_edit_take_a_transparent_background(openai_finto):
+    run(ms.project_create, width=100, height=100)
+    run(ms.add_fill, color="#808080")
+    v = run(ms.generate_image, prompt="a logo", backend="openai", background="transparent")
+    assert openai_finto[0]["background"] == "transparent" and "background" not in v
+    run(ms.edit_image, prompt="cut it out", backend="openai", background="transparent")
+    assert b'name="background"\r\n\r\ntransparent' in openai_finto[1]
+
+
 def test_ai_services_without_keys():
     st = run(ms.ai_services)
     ids = {s["id"] for s in st["services"]}

@@ -1545,11 +1545,13 @@ class Store:
     def generate_image(self, prompt: str, width: int | None = None, height: int | None = None,
                        negative: str | None = None, seed: int | None = None, fit: str = "cover",
                        name: str | None = None, backend: str = "auto", model: str | None = None,
-                       quality: str | None = None, complexity: str | None = None) -> dict:
+                       quality: str | None = None, complexity: str | None = None,
+                       background: str | None = None) -> dict:
         """Genera un'immagine da testo (ComfyUI o un servizio in rete) e la mette su un livello nuovo.
 
         ``model`` / ``quality`` / ``complexity``: solo per questa chiamata a un servizio in rete, al posto delle
-        impostazioni di AI models.
+        impostazioni di AI models. ``background="transparent"``: il soggetto da solo, senza fondo
+        (GPT Image 2.6); il livello nasce gia' scontornato.
         """
         if not prompt:
             raise EditError("prompt is empty")
@@ -1560,7 +1562,8 @@ class Store:
         pieno = (gw, gh) if (width or height) else (W, H)
         try:
             img, motore = ai.generate(prompt, gw, gh, negative, seed, backend=backend, pieno=pieno,
-                                      opzioni=self._opzioni(model=model, quality=quality, complexity=complexity))
+                                      opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
+                                                            background=background))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
@@ -1571,7 +1574,8 @@ class Store:
     def edit_image(self, prompt: str, layer: str | None = None, box: list | None = None,
                    strength: float = 0.6, backend: str = "auto", seed: int | None = None,
                    name: str | None = None, model: str | None = None, quality: str | None = None,
-                   complexity: str | None = None, references: list | None = None) -> dict:
+                   complexity: str | None = None, references: list | None = None,
+                   background: str | None = None) -> dict:
         """Image-to-image: rifa un livello (o una zona dell'immagine) secondo il prompt.
 
         Il risultato e' un livello nuovo sopra, con la stessa posizione (e la
@@ -1579,7 +1583,8 @@ class Store:
         nascondendolo, si dosa con l'opacita'. ``model`` / ``quality`` / ``complexity``: solo per
         questa chiamata a un servizio in rete. ``references``: altri livelli (id o nomi) mandati
         come immagini di riferimento insieme a quella da modificare ("metti questo oggetto in
-        mano al soggetto", "lo stile di quest'altra").
+        mano al soggetto", "lo stile di quest'altra"). ``background="transparent"``: il
+        risultato senza fondo (GPT Image 2.6); la sua trasparenza resta nel livello nuovo.
         """
         if not prompt:
             raise EditError("prompt is empty")
@@ -1597,13 +1602,15 @@ class Store:
         try:
             out, motore = ai.edit(src.convert("RGB"), prompt, strength, seed, backend=backend,
                                   opzioni=self._opzioni(model=model, quality=quality, complexity=complexity,
-                                                        references=rif))
+                                                        references=rif, background=background))
         except (ai.AIError, RuntimeError) as exc:
             raise EditError(str(exc)) from exc
         with self._edit():
             if ly is not None:
                 res = out.convert("RGBA")
-                if src.mode == "RGBA":
+                if src.mode == "RGBA" and out.mode != "RGBA":
+                    # il servizio ha lavorato sull'RGB: la trasparenza e' quella dell'originale.
+                    # Se invece il risultato ha la sua (sfondo trasparente chiesto), vale quella.
                     res.putalpha(src.getchannel("A"))
                 a = self._new_asset(res, f"{ly.name} AI edit", "edit")
                 nuovo = Layer(id=new_id("L"), type="image", name=self._nome(name or f"{ly.name} (AI edit)"),
